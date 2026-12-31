@@ -3,12 +3,324 @@ const { getPool } = require('../config/db');
 const { requireAuth } = require('../middleware/auth');
 const { asyncHandler, HttpError } = require('../middleware/errorHandler');
 const { getReadTenantScope, getWriteTenantId, getRecordTenantGuard } = require('../utils/tenant');
+const { buildIntegratedLedger, getOpeningBalances } = require('../utils/accountingLedger');
 const { requireText, optionalText, parseNumber, parseDateOrToday, PAYMENT_MODES, round2 } = require('../utils/validators');
 
 const router = express.Router();
 router.use(requireAuth);
 
-// GET /api/accounting
+const VOUCHER_TYPES = ['PAYMENT', 'RECEIPT', 'CONTRA', 'JOURNAL'];
+
+// GET /api/accounting/overview - Dedicated Accounting Dashboard (Tally-style P&L + Cash/Bank + Charts)
+router.get(
+  '/overview',
+  asyncHandler(async (req, res) => {
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
+    const pool = getPool();
+
+    const ledger = await buildIntegratedLedger(req, { from, to });
+    const { vouchers, openingCash, openingBank, closingCash, closingBank, scope } = ledger;
+
+    let totalPayIn = 0;
+    let totalPayOut = 0;
+    let cashPayIn = 0;
+    let cashPayOut = 0;
+    let bankPayIn = 0;
+    let bankPayOut = 0;
+    let salesRevenue = 0;
+    let creditSales = 0;
+    let cogs = 0;
+    let freightExpenses = 0;
+    let operatingExpenses = 0;
+    let vendorWriteOffIncome = 0;
+    let otherIncome = 0;
+    let purchasesTotal = 0;
+
+    const byDate = new Map();
+    const byExpenseCategory = new Map();
+    const byVoucherType = new Map();
+
+    for (const v of vouchers) {
+      totalPayIn += v.pay_in;
+      totalPayOut += v.pay_out;
+      if (v.cash_delta > 0) cashPayIn += v.cash_delta;
+      if (v.cash_delta < 0) cashPayOut += Math.abs(v.cash_delta);
+      if (v.bank_delta > 0) bankPayIn += v.bank_delta;
+      if (v.bank_delta < 0) bankPayOut += Math.abs(v.bank_delta);
+
+      if (v.source_type === 'SALE') {
+        salesRevenue += v.revenue_amt;
+        creditSales += v.credit_sales_amt;
+        cogs += v.cogs_amt;
+      } else if (v.source_type === 'FREIGHT') {
+        freightExpenses += v.expense_amt;
+      } else if (v.source_type === 'PURCHASE') {
+        purchasesTotal += v.total_amount;
+      } else if (v.source_type === 'VENDOR_PAYMENT') {
+        vendorWriteOffIncome += v.discount_received_amt;
+      } else if (v.source_type === 'MANUAL') {
+        if (v.voucher_type === 'PAYMENT') {
+          operatingExpenses += v.expense_amt;
+          byExpenseCategory.set(v.category, (byExpenseCategory.get(v.category) || 0) + v.expense_amt);
+        } else if (v.voucher_type === 'RECEIPT') {
+          otherIncome += v.discount_received_amt;
+        }
+      }
+
+      if (v.source_type === 'FREIGHT' && v.expense_amt > 0) {
+        byExpenseCategory.set('Freight / Transport', (byExpenseCategory.get('Freight / Transport') || 0) + v.expense_amt);
+      }
+
+      // Daily cash flow series
+      if (!byDate.has(v.date)) {
+        byDate.set(v.date, { date: v.date, pay_in: 0, pay_out: 0, net: 0 });
+      }
+      const d = byDate.get(v.date);
+      d.pay_in = round2(d.pay_in + v.pay_in);
+      d.pay_out = round2(d.pay_out + v.pay_out);
+      d.net = round2(d.pay_in - d.pay_out);
+
+      byVoucherType.set(v.voucher_type, (byVoucherType.get(v.voucher_type) || 0) + 1);
+    }
+
+    // Current Receivables & Payables (Balance Sheet Snapshot — always lifetime active balance!)
+    const [[salesAll]] = await pool.query(
+      `SELECT COALESCE(SUM(final_amount), 0) AS billed, COALESCE(SUM(paid_amount), 0) AS upfront
+       FROM sales WHERE ${scope.clause} AND is_deleted = 0 AND status = 'COMPLETED'`,
+      scope.params
+    );
+    const [[custSettAll]] = await pool.query(
+      `SELECT COALESCE(SUM(amount), 0) AS settled FROM customer_payments WHERE ${scope.clause} AND is_deleted = 0`,
+      scope.params
+    );
+    const [[poAll]] = await pool.query(
+      `SELECT COALESCE(SUM(total_amount), 0) AS total FROM purchase_orders WHERE ${scope.clause} AND is_deleted = 0 AND status = 'RECEIVED'`,
+      scope.params
+    );
+    const [[vendPayAll]] = await pool.query(
+      `SELECT COALESCE(SUM(amount), 0) AS paid, COALESCE(SUM(write_off_amount), 0) AS wo
+       FROM vendor_payments WHERE ${scope.clause} AND is_deleted = 0`,
+      scope.params
+    );
+    const [[frtAll]] = await pool.query(
+      `SELECT COALESCE(SUM(transport_cost), 0) AS total, COALESCE(SUM(transport_paid_amount), 0) AS paid
+       FROM sales WHERE ${scope.clause} AND is_deleted = 0 AND status = 'COMPLETED' AND transport_vehicle_id IS NOT NULL`,
+      scope.params
+    );
+    const [[vehPayAll]] = await pool.query(
+      `SELECT COALESCE(SUM(amount), 0) AS paid FROM vehicle_payments WHERE ${scope.clause} AND is_deleted = 0`,
+      scope.params
+    );
+
+    const stockQuery = scope.isAllTenants
+      ? `SELECT COALESCE(SUM(ps.stock_qty * p.purchase_price), 0) AS val
+         FROM product_stocks ps JOIN products p ON p.id = ps.product_id WHERE p.is_deleted = 0`
+      : `SELECT COALESCE(SUM(ps.stock_qty * p.purchase_price), 0) AS val
+         FROM product_stocks ps JOIN products p ON p.id = ps.product_id WHERE p.is_deleted = 0 AND ps.tenant_id = ?`;
+    const [[invVal]] = await pool.query(stockQuery, scope.isAllTenants ? [] : [scope.tenantId]);
+
+    const receivables = Math.max(0, round2(Number(salesAll.billed) - Number(salesAll.upfront) - Number(custSettAll.settled)));
+    const vendorPayable = Math.max(0, round2(Number(poAll.total) - Number(vendPayAll.paid) - Number(vendPayAll.wo)));
+    const vehiclePayable = Math.max(0, round2(Number(frtAll.total) - Number(frtAll.paid) - Number(vehPayAll.paid)));
+
+    const grossProfit = round2(salesRevenue - cogs);
+    const netProfit = round2(grossProfit - freightExpenses - operatingExpenses + vendorWriteOffIncome + otherIncome);
+
+    res.json({
+      period: { from: from || null, to: to || null },
+      cashAndBank: {
+        opening_cash: openingCash,
+        opening_bank: openingBank,
+        cash_pay_in: round2(cashPayIn),
+        cash_pay_out: round2(cashPayOut),
+        closing_cash: closingCash,
+        bank_pay_in: round2(bankPayIn),
+        bank_pay_out: round2(bankPayOut),
+        closing_bank: closingBank,
+        total_pay_in: round2(totalPayIn),
+        total_pay_out: round2(totalPayOut),
+        net_cash_flow: round2(totalPayIn - totalPayOut),
+        total_liquid_funds: round2(closingCash + closingBank),
+      },
+      pnl: {
+        sales_revenue: round2(salesRevenue),
+        credit_sales: round2(creditSales),
+        cogs: round2(cogs),
+        gross_profit: grossProfit,
+        freight_expenses: round2(freightExpenses),
+        operating_expenses: round2(operatingExpenses),
+        vendor_discounts: round2(vendorWriteOffIncome),
+        other_income: round2(otherIncome),
+        purchases_total: round2(purchasesTotal),
+        net_profit: netProfit,
+      },
+      balanceSheet: {
+        cash_in_hand: closingCash,
+        bank_balance: closingBank,
+        receivables,
+        inventory_value: round2(invVal?.val || 0),
+        vendor_payable: vendorPayable,
+        vehicle_payable: vehiclePayable,
+        total_payables: round2(vendorPayable + vehiclePayable),
+      },
+      dailyCashFlow: [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)),
+      expenseBreakdown: [...byExpenseCategory.entries()]
+        .map(([name, value]) => ({ name, value: round2(value) }))
+        .sort((a, b) => b.value - a.value),
+      voucherCounts: [...byVoucherType.entries()].map(([type, count]) => ({ type, count })),
+      totalVouchers: vouchers.length,
+    });
+  })
+);
+
+// GET /api/accounting/daybook - Unified integrated Day Book (Pay-In & Pay-Out from ALL modules)
+router.get(
+  '/daybook',
+  asyncHandler(async (req, res) => {
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
+    const voucherType = String(req.query.voucherType || '').toUpperCase();
+    const paymentMode = String(req.query.paymentMode || '').toUpperCase();
+    const sourceType = String(req.query.source || '').toUpperCase();
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+
+    const ledger = await buildIntegratedLedger(req, { from, to });
+    let entries = ledger.vouchers;
+
+    if (voucherType) entries = entries.filter((v) => v.voucher_type === voucherType);
+    if (paymentMode) entries = entries.filter((v) => v.payment_mode === paymentMode);
+    if (sourceType) entries = entries.filter((v) => v.source_type === sourceType);
+    if (search) {
+      entries = entries.filter((v) =>
+        [v.voucher_no, v.party_name, v.narration, v.category, v.yard_name]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(search)
+      );
+    }
+
+    const totalPayIn = round2(entries.reduce((s, v) => s + v.pay_in, 0));
+    const totalPayOut = round2(entries.reduce((s, v) => s + v.pay_out, 0));
+
+    res.json({
+      summary: {
+        opening_cash: ledger.openingCash,
+        opening_bank: ledger.openingBank,
+        total_pay_in: totalPayIn,
+        total_pay_out: totalPayOut,
+        closing_cash: ledger.closingCash,
+        closing_bank: ledger.closingBank,
+        count: entries.length,
+      },
+      // Newest first for screen readability (running balances already computed chronologically!)
+      entries: [...entries].reverse(),
+    });
+  })
+);
+
+// GET /api/accounting/journal - Double-Entry Journal Register + Trial Balance verification
+router.get(
+  '/journal',
+  asyncHandler(async (req, res) => {
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
+    const voucherType = String(req.query.voucherType || '').toUpperCase();
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+
+    const ledger = await buildIntegratedLedger(req, { from, to });
+    let entries = ledger.vouchers;
+
+    if (voucherType) entries = entries.filter((v) => v.voucher_type === voucherType);
+    if (search) {
+      entries = entries.filter((v) => {
+        const lineText = v.journal_lines.map((l) => l.account).join(' ');
+        return [v.voucher_no, v.party_name, v.narration, lineText].filter(Boolean).join(' ').toLowerCase().includes(search);
+      });
+    }
+
+    let totalDr = 0;
+    let totalCr = 0;
+    for (const v of entries) {
+      for (const line of v.journal_lines) {
+        if (line.side === 'Dr') totalDr += Number(line.amount);
+        else totalCr += Number(line.amount);
+      }
+    }
+    totalDr = round2(totalDr);
+    totalCr = round2(totalCr);
+
+    res.json({
+      trialBalance: {
+        total_debit: totalDr,
+        total_credit: totalCr,
+        is_balanced: Math.abs(totalDr - totalCr) < 0.02,
+      },
+      entries: [...entries].reverse(),
+    });
+  })
+);
+
+// GET /api/accounting/petty-cash - Dedicated Cash-in-Hand (Petty Cash) Drawer Book
+router.get(
+  '/petty-cash',
+  asyncHandler(async (req, res) => {
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
+    const ledger = await buildIntegratedLedger(req, { from, to });
+
+    const cashEntries = ledger.vouchers.filter((v) => v.cash_delta !== 0);
+    const cashIn = round2(cashEntries.filter((v) => v.cash_delta > 0).reduce((s, v) => s + v.cash_delta, 0));
+    const cashOut = round2(cashEntries.filter((v) => v.cash_delta < 0).reduce((s, v) => s + Math.abs(v.cash_delta), 0));
+
+    res.json({
+      summary: {
+        opening_cash: ledger.openingCash,
+        cash_in: cashIn,
+        cash_out: cashOut,
+        closing_cash: ledger.closingCash,
+        count: cashEntries.length,
+      },
+      entries: [...cashEntries].reverse(),
+    });
+  })
+);
+
+// GET /api/accounting/opening-balance
+router.get(
+  '/opening-balance',
+  asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const scope = getReadTenantScope(req, 'tenant_id');
+    const balances = await getOpeningBalances(pool, scope);
+    res.json(balances);
+  })
+);
+
+// PUT /api/accounting/opening-balance
+router.put(
+  '/opening-balance',
+  asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const tenantId = getWriteTenantId(req);
+    const openingCash = round2(parseNumber(req.body.opening_cash_balance, 'Opening Cash Balance', { fallback: 0 }));
+    const openingBank = round2(parseNumber(req.body.opening_bank_balance, 'Opening Bank Balance', { fallback: 0 }));
+
+    await pool.query(
+      `INSERT INTO accounting_settings (tenant_id, opening_cash_balance, opening_bank_balance, updated_by)
+       VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE opening_cash_balance = VALUES(opening_cash_balance),
+                               opening_bank_balance = VALUES(opening_bank_balance),
+                               updated_by = VALUES(updated_by)`,
+      [tenantId, openingCash, openingBank, req.user.id]
+    );
+
+    res.json({ cash: openingCash, bank: openingBank, message: 'Opening balances updated.' });
+  })
+);
+
+// GET /api/accounting - Manual daybook entries list
 router.get(
   '/',
   asyncHandler(async (req, res) => {
@@ -16,6 +328,7 @@ router.get(
     const scope = getReadTenantScope(req, 'ae.tenant_id');
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const entryType = typeof req.query.type === 'string' ? req.query.type.trim().toUpperCase() : '';
+    const voucherType = typeof req.query.voucherType === 'string' ? req.query.voucherType.trim().toUpperCase() : '';
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
     const fromDate = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
     const toDate = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
@@ -31,6 +344,10 @@ router.get(
     if (['DEBIT', 'CREDIT'].includes(entryType)) {
       where.push(`ae.entry_type = ?`);
       params.push(entryType);
+    }
+    if (VOUCHER_TYPES.includes(voucherType)) {
+      where.push(`ae.voucher_type = ?`);
+      params.push(voucherType);
     }
     if (category) {
       where.push(`ae.category = ?`);
@@ -58,8 +375,8 @@ router.get(
 
     const [[totals]] = await pool.query(
       `SELECT
-         COALESCE(SUM(CASE WHEN ae.entry_type = 'DEBIT' THEN ae.amount ELSE 0 END), 0) AS total_debit,
-         COALESCE(SUM(CASE WHEN ae.entry_type = 'CREDIT' THEN ae.amount ELSE 0 END), 0) AS total_credit
+         COALESCE(SUM(CASE WHEN ae.voucher_type = 'PAYMENT' THEN ae.amount ELSE 0 END), 0) AS total_debit,
+         COALESCE(SUM(CASE WHEN ae.voucher_type = 'RECEIPT' THEN ae.amount ELSE 0 END), 0) AS total_credit
        FROM accounting_entries ae
        WHERE ${whereSql}`,
       params
@@ -79,25 +396,40 @@ router.get(
   })
 );
 
-// POST /api/accounting
+// POST /api/accounting - Create manual voucher (PAYMENT, RECEIPT, CONTRA, JOURNAL)
 router.post(
   '/',
   asyncHandler(async (req, res) => {
     const tenantId = getWriteTenantId(req);
     const entryDate = parseDateOrToday(req.body.entry_date);
-    const entryType = String(req.body.entry_type || 'DEBIT').toUpperCase();
-    if (!['DEBIT', 'CREDIT'].includes(entryType)) {
-      throw new HttpError(400, 'Entry type must be DEBIT or CREDIT.');
-    }
-    const category = requireText(req.body.category, 'Category', 120);
+    const voucherType = VOUCHER_TYPES.includes(String(req.body.voucher_type || '').toUpperCase())
+      ? String(req.body.voucher_type).toUpperCase()
+      : String(req.body.entry_type || 'DEBIT').toUpperCase() === 'CREDIT'
+      ? 'RECEIPT'
+      : 'PAYMENT';
+    const entryType = voucherType === 'RECEIPT' ? 'CREDIT' : 'DEBIT';
+
+    const category =
+      voucherType === 'CONTRA'
+        ? 'Contra Transfer'
+        : requireText(req.body.category, 'Category', 120);
     const otherCategoryDetails =
       category === 'Other' ? requireText(req.body.other_category_details, 'Other category details', 200) : null;
-    const title = requireText(req.body.title, 'Description / Title', 200);
+    const title = requireText(req.body.title, 'Description / Narration', 200);
     const amount = round2(parseNumber(req.body.amount, 'Amount', { min: 0.01 }));
     const paymentMode = String(req.body.payment_mode || 'CASH').toUpperCase();
     if (!PAYMENT_MODES.includes(paymentMode)) {
       throw new HttpError(400, 'Invalid payment mode.');
     }
+    const toPaymentMode =
+      voucherType === 'CONTRA'
+        ? String(req.body.to_payment_mode || (paymentMode === 'CASH' ? 'BANK_TRANSFER' : 'CASH')).toUpperCase()
+        : null;
+    if (voucherType === 'CONTRA' && (!PAYMENT_MODES.includes(toPaymentMode) || toPaymentMode === paymentMode)) {
+      throw new HttpError(400, 'For Contra transfers, From and To accounts must be different.');
+    }
+
+    const isPettyCash = req.body.is_petty_cash !== undefined ? (req.body.is_petty_cash ? 1 : 0) : paymentMode === 'CASH' ? 1 : 0;
     const partyName = optionalText(req.body.party_name, 180);
     const referenceNo = optionalText(req.body.reference_no, 120);
     const notes = optionalText(req.body.notes, 1000);
@@ -105,9 +437,13 @@ router.post(
     const pool = getPool();
     const [result] = await pool.query(
       `INSERT INTO accounting_entries
-       (tenant_id, entry_date, entry_type, category, other_category_details, title, amount, payment_mode, party_name, reference_no, notes, created_by, is_deleted)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-      [tenantId, entryDate, entryType, category, otherCategoryDetails, title, amount, paymentMode, partyName, referenceNo, notes, req.user.id]
+       (tenant_id, entry_date, entry_type, voucher_type, category, other_category_details, title, amount,
+        payment_mode, to_payment_mode, is_petty_cash, party_name, reference_no, notes, created_by, is_deleted)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      [
+        tenantId, entryDate, entryType, voucherType, category, otherCategoryDetails, title, amount,
+        paymentMode, toPaymentMode, isPettyCash, partyName, referenceNo, notes, req.user.id,
+      ]
     );
 
     const [rows] = await pool.query(`SELECT * FROM accounting_entries WHERE id = ?`, [result.insertId]);
@@ -130,29 +466,45 @@ router.put(
     if (!existing.length) throw new HttpError(404, 'Accounting entry not found.');
 
     const entryDate = parseDateOrToday(req.body.entry_date ?? existing[0].entry_date);
-    const entryType = String(req.body.entry_type || existing[0].entry_type).toUpperCase();
-    if (!['DEBIT', 'CREDIT'].includes(entryType)) {
-      throw new HttpError(400, 'Entry type must be DEBIT or CREDIT.');
-    }
-    const category = requireText(req.body.category, 'Category', 120);
+    const voucherType = VOUCHER_TYPES.includes(String(req.body.voucher_type || '').toUpperCase())
+      ? String(req.body.voucher_type).toUpperCase()
+      : existing[0].voucher_type || (String(req.body.entry_type || existing[0].entry_type).toUpperCase() === 'CREDIT' ? 'RECEIPT' : 'PAYMENT');
+    const entryType = voucherType === 'RECEIPT' ? 'CREDIT' : 'DEBIT';
+
+    const category =
+      voucherType === 'CONTRA'
+        ? 'Contra Transfer'
+        : requireText(req.body.category, 'Category', 120);
     const otherCategoryDetails =
       category === 'Other' ? requireText(req.body.other_category_details, 'Other category details', 200) : null;
-    const title = requireText(req.body.title, 'Description / Title', 200);
+    const title = requireText(req.body.title, 'Description / Narration', 200);
     const amount = round2(parseNumber(req.body.amount, 'Amount', { min: 0.01 }));
     const paymentMode = String(req.body.payment_mode || existing[0].payment_mode).toUpperCase();
     if (!PAYMENT_MODES.includes(paymentMode)) {
       throw new HttpError(400, 'Invalid payment mode.');
     }
+    const toPaymentMode =
+      voucherType === 'CONTRA'
+        ? String(req.body.to_payment_mode || existing[0].to_payment_mode || (paymentMode === 'CASH' ? 'BANK_TRANSFER' : 'CASH')).toUpperCase()
+        : null;
+    if (voucherType === 'CONTRA' && (!PAYMENT_MODES.includes(toPaymentMode) || toPaymentMode === paymentMode)) {
+      throw new HttpError(400, 'For Contra transfers, From and To accounts must be different.');
+    }
+
+    const isPettyCash = req.body.is_petty_cash !== undefined ? (req.body.is_petty_cash ? 1 : 0) : paymentMode === 'CASH' ? 1 : 0;
     const partyName = optionalText(req.body.party_name, 180);
     const referenceNo = optionalText(req.body.reference_no, 120);
     const notes = optionalText(req.body.notes, 1000);
 
     await pool.query(
       `UPDATE accounting_entries
-       SET entry_date = ?, entry_type = ?, category = ?, other_category_details = ?, title = ?, amount = ?,
-           payment_mode = ?, party_name = ?, reference_no = ?, notes = ?
+       SET entry_date = ?, entry_type = ?, voucher_type = ?, category = ?, other_category_details = ?, title = ?, amount = ?,
+           payment_mode = ?, to_payment_mode = ?, is_petty_cash = ?, party_name = ?, reference_no = ?, notes = ?
        WHERE id = ? AND is_deleted = 0 AND ${guard.clause}`,
-      [entryDate, entryType, category, otherCategoryDetails, title, amount, paymentMode, partyName, referenceNo, notes, entryId, ...guard.params]
+      [
+        entryDate, entryType, voucherType, category, otherCategoryDetails, title, amount,
+        paymentMode, toPaymentMode, isPettyCash, partyName, referenceNo, notes, entryId, ...guard.params,
+      ]
     );
 
     const [rows] = await pool.query(`SELECT * FROM accounting_entries WHERE id = ?`, [entryId]);

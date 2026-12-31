@@ -4,6 +4,7 @@ const { requireAuth } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { getReadTenantScope } = require('../utils/tenant');
 const { streamTabularReportPdf, money, qty, fmtDate } = require('../utils/pdfReport');
+const { buildIntegratedLedger } = require('../utils/accountingLedger');
 const { CUSTOMER_TYPES } = require('../utils/validators');
 
 const router = express.Router();
@@ -1479,6 +1480,189 @@ router.get(
         { label: 'Total Profit', value: money(sum('profit')), color: '#15803D' },
         { label: 'Total Collections', value: money(sum('paid_bills') + sum('settlements')), color: '#15803D' },
         { label: 'Total Purchases', value: money(sum('purchases')) },
+      ],
+    });
+  })
+);
+
+// GET /api/reports/daybook/pdf - Integrated Tally-style Day Book PDF
+router.get(
+  '/daybook/pdf',
+  asyncHandler(async (req, res) => {
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
+    const voucherType = String(req.query.voucherType || '').toUpperCase();
+    const paymentMode = String(req.query.paymentMode || '').toUpperCase();
+    const sourceType = String(req.query.source || '').toUpperCase();
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+
+    const pool = getPool();
+    const ledger = await buildIntegratedLedger(req, { from, to });
+    let entries = ledger.vouchers;
+    if (voucherType) entries = entries.filter((v) => v.voucher_type === voucherType);
+    if (paymentMode) entries = entries.filter((v) => v.payment_mode === paymentMode);
+    if (sourceType) entries = entries.filter((v) => v.source_type === sourceType);
+    if (search) {
+      entries = entries.filter((v) =>
+        [v.voucher_no, v.party_name, v.narration, v.category].filter(Boolean).join(' ').toLowerCase().includes(search)
+      );
+    }
+
+    const totalIn = entries.reduce((s, v) => s + v.pay_in, 0);
+    const totalOut = entries.reduce((s, v) => s + v.pay_out, 0);
+    const scopeLabel = await resolveScopeLabel(pool, ledger.scope);
+    const filters = [`Scope: ${scopeLabel}`, ...buildDateFilter(from, to)];
+    if (voucherType) filters.push(`Voucher: ${voucherType}`);
+    if (paymentMode) filters.push(`Mode: ${paymentMode}`);
+    if (sourceType) filters.push(`Source: ${sourceType}`);
+
+    streamTabularReportPdf(res, {
+      filename: 'integrated-daybook-report',
+      title: 'Integrated Accounting Day Book',
+      businessName: req.user.business_name,
+      subtitle: `${scopeLabel}  •  Pay-In / Pay-Out Audit Trail`,
+      filterSummary: filters,
+      columns: [
+        { key: 'date_fmt', label: 'Date', weight: 0.95 },
+        { key: 'voucher_no', label: 'Voucher #', weight: 1.25 },
+        { key: 'voucher_type', label: 'Type', weight: 0.85, align: 'center' },
+        { key: 'party_name', label: 'Party / Particulars', weight: 1.8 },
+        { key: 'yard_name', label: 'Yard / Office', weight: 1.2 },
+        { key: 'payment_mode', label: 'Mode', weight: 0.85, align: 'center' },
+        { key: 'pay_in_fmt', label: 'Pay In', weight: 1.15, align: 'right' },
+        { key: 'pay_out_fmt', label: 'Pay Out', weight: 1.15, align: 'right' },
+        { key: 'cash_bal_fmt', label: 'Cash Bal', weight: 1.15, align: 'right' },
+      ],
+      rows: entries.map((v) => ({
+        date_fmt: fmtDate(v.date),
+        voucher_no: v.voucher_no,
+        voucher_type: v.voucher_type,
+        party_name: `${v.party_name} (${v.category})`,
+        yard_name: v.yard_name,
+        payment_mode: v.payment_mode,
+        pay_in_fmt: v.pay_in > 0 ? money(v.pay_in) : '-',
+        pay_out_fmt: v.pay_out > 0 ? money(v.pay_out) : '-',
+        cash_bal_fmt: money(v.running_cash),
+      })),
+      totals: [
+        { label: 'Opening Cash', value: money(ledger.openingCash) },
+        { label: 'Total Pay In', value: money(totalIn), color: '#15803D' },
+        { label: 'Total Pay Out', value: money(totalOut), color: '#B91C1C' },
+        { label: 'Closing Cash in Hand', value: money(ledger.closingCash), color: '#1E3A5F' },
+      ],
+    });
+  })
+);
+
+// GET /api/reports/journal/pdf - Double-Entry Journal Register PDF
+router.get(
+  '/journal/pdf',
+  asyncHandler(async (req, res) => {
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
+    const voucherType = String(req.query.voucherType || '').toUpperCase();
+    const pool = getPool();
+
+    const ledger = await buildIntegratedLedger(req, { from, to });
+    let entries = ledger.vouchers;
+    if (voucherType) entries = entries.filter((v) => v.voucher_type === voucherType);
+
+    const rows = [];
+    let totalDr = 0;
+    let totalCr = 0;
+    for (const v of entries) {
+      for (const line of v.journal_lines) {
+        if (line.side === 'Dr') totalDr += Number(line.amount);
+        else totalCr += Number(line.amount);
+        rows.push({
+          date_fmt: fmtDate(v.date),
+          voucher_no: v.voucher_no,
+          voucher_type: v.voucher_type,
+          account: `${line.side}  ${line.account}`,
+          group: line.group,
+          dr_fmt: line.side === 'Dr' ? money(line.amount) : '-',
+          cr_fmt: line.side === 'Cr' ? money(line.amount) : '-',
+        });
+      }
+    }
+
+    const scopeLabel = await resolveScopeLabel(pool, ledger.scope);
+    streamTabularReportPdf(res, {
+      filename: 'journal-entries-register',
+      title: 'Double-Entry Journal Register',
+      businessName: req.user.business_name,
+      subtitle: `${scopeLabel}  •  Trial Balance Verification`,
+      filterSummary: [`Scope: ${scopeLabel}`, ...buildDateFilter(from, to), ...(voucherType ? [`Voucher: ${voucherType}`] : [])],
+      columns: [
+        { key: 'date_fmt', label: 'Date', weight: 1.0 },
+        { key: 'voucher_no', label: 'Voucher #', weight: 1.3 },
+        { key: 'voucher_type', label: 'Type', weight: 0.9, align: 'center' },
+        { key: 'account', label: 'Ledger Account (Dr / Cr)', weight: 2.5 },
+        { key: 'group', label: 'Account Group', weight: 1.6 },
+        { key: 'dr_fmt', label: 'Debit (Dr)', weight: 1.25, align: 'right' },
+        { key: 'cr_fmt', label: 'Credit (Cr)', weight: 1.25, align: 'right' },
+      ],
+      rows,
+      totals: [
+        { label: 'Total Debit (Dr)', value: money(totalDr), color: '#1E3A5F' },
+        { label: 'Total Credit (Cr)', value: money(totalCr), color: '#15803D' },
+        { label: 'Status', value: Math.abs(totalDr - totalCr) < 0.02 ? 'BALANCED' : 'CHECK', color: '#15803D' },
+      ],
+    });
+  })
+);
+
+// GET /api/reports/pnl/pdf - Profit & Loss & Cash Position Audit PDF
+router.get(
+  '/pnl/pdf',
+  asyncHandler(async (req, res) => {
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
+    const pool = getPool();
+    const ledger = await buildIntegratedLedger(req, { from, to });
+
+    let salesRev = 0, cogs = 0, freight = 0, opExp = 0, writeOffInc = 0, otherInc = 0;
+    for (const v of ledger.vouchers) {
+      if (v.source_type === 'SALE') { salesRev += v.revenue_amt; cogs += v.cogs_amt; }
+      else if (v.source_type === 'FREIGHT') freight += v.expense_amt;
+      else if (v.source_type === 'VENDOR_PAYMENT') writeOffInc += v.discount_received_amt;
+      else if (v.source_type === 'MANUAL') {
+        if (v.voucher_type === 'PAYMENT') opExp += v.expense_amt;
+        else if (v.voucher_type === 'RECEIPT') otherInc += v.discount_received_amt;
+      }
+    }
+    const grossProfit = salesRev - cogs;
+    const netProfit = grossProfit - freight - opExp + writeOffInc + otherInc;
+
+    const scopeLabel = await resolveScopeLabel(pool, ledger.scope);
+    streamTabularReportPdf(res, {
+      filename: 'profit-and-loss-statement',
+      title: 'Profit & Loss Statement (Audit Summary)',
+      businessName: req.user.business_name,
+      subtitle: scopeLabel,
+      filterSummary: [`Scope: ${scopeLabel}`, ...buildDateFilter(from, to)],
+      orientation: 'portrait',
+      columns: [
+        { key: 'section', label: 'Section', weight: 1.5 },
+        { key: 'head', label: 'Account Head', weight: 2.8 },
+        { key: 'amount', label: 'Amount', weight: 1.4, align: 'right' },
+      ],
+      rows: [
+        { section: 'Trading Income', head: 'Sales Revenue (Cash + Credit)', amount: money(salesRev) },
+        { section: 'Cost of Goods', head: 'Less: Cost of Goods Sold (COGS)', amount: `- ${money(cogs)}` },
+        { section: 'Gross Result', head: 'Gross Profit', amount: money(grossProfit) },
+        { section: 'Direct Expense', head: 'Less: Freight & Transport Expenses', amount: `- ${money(freight)}` },
+        { section: 'Indirect Expense', head: 'Less: Operating / Petty Cash Expenses', amount: `- ${money(opExp)}` },
+        { section: 'Indirect Income', head: 'Add: Vendor Discounts / Write-offs', amount: `+ ${money(writeOffInc)}` },
+        { section: 'Indirect Income', head: 'Add: Other Daybook Income', amount: `+ ${money(otherInc)}` },
+        { section: 'Net Result', head: netProfit >= 0 ? 'NET PROFIT' : 'NET LOSS', amount: money(netProfit) },
+        { section: 'Liquidity', head: 'Closing Cash in Hand (Petty Cash)', amount: money(ledger.closingCash) },
+        { section: 'Liquidity', head: 'Closing Bank / UPI Balance', amount: money(ledger.closingBank) },
+      ],
+      totals: [
+        { label: 'Gross Profit', value: money(grossProfit), color: '#1E3A5F' },
+        { label: netProfit >= 0 ? 'Net Profit' : 'Net Loss', value: money(netProfit), color: netProfit >= 0 ? '#15803D' : '#B91C1C' },
+        { label: 'Total Cash + Bank', value: money(ledger.closingCash + ledger.closingBank) },
       ],
     });
   })
