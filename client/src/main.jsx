@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { ThemeModeProvider } from './context/ThemeModeContext';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider } from './context/AuthContext';
+import { CashCheckProvider } from './context/CashCheckContext';
 import App from './App';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
@@ -11,9 +12,11 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <ThemeModeProvider>
       <ToastProvider>
         <AuthProvider>
-          <BrowserRouter>
-            <App />
-          </BrowserRouter>
+          <CashCheckProvider>
+            <BrowserRouter>
+              <App />
+            </BrowserRouter>
+          </CashCheckProvider>
         </AuthProvider>
       </ToastProvider>
     </ThemeModeProvider>

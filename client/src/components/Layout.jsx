@@ -42,7 +42,9 @@ import LightModeRoundedIcon from '@mui/icons-material/LightModeRounded';
 import { Tooltip } from '@mui/material';
 import { useAuth } from '../context/AuthContext';
 import { useThemeMode } from '../context/ThemeModeContext';
+import { useCashCheck } from '../context/CashCheckContext';
 import TenantsDialog from './TenantsDialog';
+import MorningCashCheckDialog from './MorningCashCheckDialog';
 
 const DRAWER_WIDTH = 256;
 
@@ -69,6 +71,7 @@ export default function Layout() {
   const navigate = useNavigate();
   const { user, logout, isSuperAdmin, yards, selectedTenantId, setSelectedTenantId } = useAuth();
   const { isDark, toggleMode } = useThemeMode();
+  const { cashCheckPending, cashDayClosed, openCashDialog } = useCashCheck();
 
   const handleNav = (path) => {
     navigate(path);
@@ -213,6 +216,38 @@ export default function Layout() {
           </Stack>
 
           <Stack direction="row" alignItems="center" spacing={1} sx={{ flexShrink: 0 }}>
+            {!isSuperAdmin && (
+              isMobile ? (
+                <Tooltip title={cashDayClosed ? 'Cash Drawer Closed ✓ (Edit)' : cashCheckPending ? 'Open Cash Drawer (Mark Petty Cash)' : 'Cash Drawer (Close Day)'}>
+                  <IconButton
+                    onClick={() => openCashDialog()}
+                    color={cashDayClosed ? 'success' : cashCheckPending ? 'warning' : 'primary'}
+                    aria-label="Cash Drawer"
+                    sx={{
+                      border: 1,
+                      borderColor: cashDayClosed ? 'success.main' : cashCheckPending ? 'warning.main' : 'primary.main',
+                      borderRadius: 2.5,
+                      width: 38,
+                      height: 38,
+                    }}
+                  >
+                    <AccountBalanceWalletRoundedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              ) : (
+                <Button
+                  size="small"
+                  variant={cashCheckPending ? 'contained' : 'outlined'}
+                  color={cashDayClosed ? 'success' : cashCheckPending ? 'warning' : 'primary'}
+                  startIcon={<AccountBalanceWalletRoundedIcon />}
+                  onClick={() => openCashDialog()}
+                  sx={{ fontWeight: 700, whiteSpace: 'nowrap', height: 38 }}
+                >
+                  {cashDayClosed ? 'Cash Drawer Closed ✓' : cashCheckPending ? 'Cash Drawer (!)' : 'Cash Drawer'}
+                </Button>
+              )
+            )}
+
             {isSuperAdmin && !isMobile && (
               <FormControl size="small" sx={{ minWidth: 220 }}>
                 <InputLabel id="tenant-filter-label">Viewing Yard</InputLabel>
@@ -335,6 +370,7 @@ export default function Layout() {
       </Box>
 
       {isSuperAdmin && <TenantsDialog open={tenantsOpen} onClose={() => setTenantsOpen(false)} />}
+      {!isSuperAdmin && <MorningCashCheckDialog />}
     </Box>
   );
 }

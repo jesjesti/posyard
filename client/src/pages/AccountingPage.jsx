@@ -161,6 +161,7 @@ export default function AccountingPage() {
   const [daybook, setDaybook] = useState({ summary: {}, entries: [] });
   const [journal, setJournal] = useState({ trialBalance: {}, entries: [] });
   const [pettyCash, setPettyCash] = useState({ summary: {}, entries: [] });
+  const [cashChecks, setCashChecks] = useState([]);
   const [manual, setManual] = useState({ summary: {}, entries: [] });
 
   // Filters
@@ -210,18 +211,13 @@ export default function AccountingPage() {
         });
         setDaybook(data);
       } else if (tab === 2) {
-        const { data } = await api.get('/accounting/journal', {
-          params: {
-            ...baseParams,
-            search: jvSearch || undefined,
-            voucherType: jvVoucher || undefined,
-          },
-        });
-        setJournal(data);
-      } else if (tab === 3) {
-        const { data } = await api.get('/accounting/petty-cash', { params: baseParams });
+        const [{ data }, checksRes] = await Promise.all([
+          api.get('/accounting/petty-cash', { params: baseParams }),
+          api.get('/accounting/daily-cash-check/history', { params: tenantParams }),
+        ]);
         setPettyCash(data);
-      } else {
+        setCashChecks(checksRes.data.checks || []);
+      } else if (tab === 3) {
         const { data } = await api.get('/accounting', {
           params: {
             ...baseParams,
@@ -230,6 +226,15 @@ export default function AccountingPage() {
           },
         });
         setManual(data);
+      } else {
+        const { data } = await api.get('/accounting/journal', {
+          params: {
+            ...baseParams,
+            search: jvSearch || undefined,
+            voucherType: jvVoucher || undefined,
+          },
+        });
+        setJournal(data);
       }
     } catch (err) {
       showError(getErrorMessage(err));
@@ -364,14 +369,14 @@ export default function AccountingPage() {
   return (
     <Box>
       <PageHeader
-        title="Accounting & Day Book"
-        subtitle="Integrated Tally-style ledger combining Sales, Purchases, Settlements, Payouts, Petty Cash & Journals."
+        title="Accounting & Cash Book"
+        subtitle="Track all money received, money paid out, yard expenses, and cash drawer easily — with full audit records built in."
         extra={
           <Button variant="outlined" startIcon={<AccountBalanceRoundedIcon />} onClick={openOpeningBalance}>
-            Opening Balance
+            Starting Cash
           </Button>
         }
-        actionLabel="New Voucher"
+        actionLabel="Add Expense / Income"
         actionIcon={<AddRoundedIcon />}
         onAction={() => openNewVoucher()}
       />
@@ -434,11 +439,11 @@ export default function AccountingPage() {
           scrollButtons="auto"
           sx={{ px: 1.5 }}
         >
-          <Tab label="Overview Dashboard" />
-          <Tab label="Day Book (Pay In / Out)" />
-          <Tab label="Journal Entries (Dr / Cr)" />
-          <Tab label="Petty Cash Book" />
-          <Tab label="Manual Vouchers" />
+          <Tab label="Summary" />
+          <Tab label="All Money In / Out" />
+          <Tab label="Cash Drawer" />
+          <Tab label="Expenses & Income" />
+          <Tab label="Audit Journal (Dr / Cr)" />
         </Tabs>
       </Card>
 
@@ -459,7 +464,7 @@ export default function AccountingPage() {
                   <CardContent sx={{ p: 2.25 }}>
                     <Stack direction="row" justifyContent="space-between" alignItems="center">
                       <Box>
-                        <Typography variant="caption" color="text.secondary" fontWeight={700}>CLOSING CASH (PETTY)</Typography>
+                        <Typography variant="caption" color="text.secondary" fontWeight={700}>CASH IN HAND (DRAWER)</Typography>
                         <Typography variant="h5" sx={{ mt: 0.5 }}>{formatCurrency(overview.cashAndBank.closing_cash)}</Typography>
                         <Typography variant="caption" color="text.secondary">
                           Opening: {formatCurrency(overview.cashAndBank.opening_cash)}
@@ -477,7 +482,7 @@ export default function AccountingPage() {
                   <CardContent sx={{ p: 2.25 }}>
                     <Stack direction="row" justifyContent="space-between" alignItems="center">
                       <Box>
-                        <Typography variant="caption" color="text.secondary" fontWeight={700}>TOTAL PAY IN (RECEIPTS)</Typography>
+                        <Typography variant="caption" color="text.secondary" fontWeight={700}>MONEY RECEIVED (IN)</Typography>
                         <Typography variant="h5" color="success.main" sx={{ mt: 0.5 }}>{formatCurrency(overview.cashAndBank.total_pay_in)}</Typography>
                         <Typography variant="caption" color="text.secondary">
                           Cash: {formatCurrency(overview.cashAndBank.cash_pay_in)} • Bank: {formatCurrency(overview.cashAndBank.bank_pay_in)}
@@ -495,7 +500,7 @@ export default function AccountingPage() {
                   <CardContent sx={{ p: 2.25 }}>
                     <Stack direction="row" justifyContent="space-between" alignItems="center">
                       <Box>
-                        <Typography variant="caption" color="text.secondary" fontWeight={700}>TOTAL PAY OUT (PAYMENTS)</Typography>
+                        <Typography variant="caption" color="text.secondary" fontWeight={700}>MONEY PAID OUT</Typography>
                         <Typography variant="h5" color="error.main" sx={{ mt: 0.5 }}>{formatCurrency(overview.cashAndBank.total_pay_out)}</Typography>
                         <Typography variant="caption" color="text.secondary">
                           Cash: {formatCurrency(overview.cashAndBank.cash_pay_out)} • Bank: {formatCurrency(overview.cashAndBank.bank_pay_out)}
@@ -536,9 +541,9 @@ export default function AccountingPage() {
             <Grid container spacing={2}>
               {[
                 { label: 'Bank / UPI Balance', value: overview.balanceSheet.bank_balance, color: 'primary.main' },
-                { label: 'Receivables (Sundry Debtors)', value: overview.balanceSheet.receivables, color: 'warning.main' },
+                { label: 'Customer Dues', value: overview.balanceSheet.receivables, color: 'warning.main' },
                 { label: 'Stock Value (at Cost)', value: overview.balanceSheet.inventory_value, color: 'info.main' },
-                { label: 'Payables (Vendors + Vehicles)', value: overview.balanceSheet.total_payables, color: 'error.main' },
+                { label: 'Pending to Pay (Vendors + Vehicles)', value: overview.balanceSheet.total_payables, color: 'error.main' },
               ].map((b) => (
                 <Grid item xs={6} lg={3} key={b.label}>
                   <Paper variant="outlined" sx={{ p: 2, height: '100%' }}>
@@ -600,14 +605,14 @@ export default function AccountingPage() {
                     </Typography>
                     <Stack spacing={1}>
                       {[
-                        { label: 'Sales Revenue (Cash + Credit)', val: overview.pnl.sales_revenue, bold: true },
-                        { label: '  └ Credit Portion (Receivable)', val: overview.pnl.credit_sales, muted: true },
-                        { label: 'Less: Cost of Goods Sold (COGS)', val: -overview.pnl.cogs },
+                        { label: 'Sales Total (Cash + Credit)', val: overview.pnl.sales_revenue, bold: true },
+                        { label: '  └ Unpaid Credit Sales', val: overview.pnl.credit_sales, muted: true },
+                        { label: 'Less: Material Cost', val: -overview.pnl.cogs },
                         { label: 'Gross Profit', val: overview.pnl.gross_profit, bold: true, divider: true, color: 'primary.main' },
                         { label: 'Less: Transport / Delivery Expense', val: -overview.pnl.freight_expenses },
-                        { label: 'Less: Operating / Petty Expenses', val: -overview.pnl.operating_expenses },
+                        { label: 'Less: Daily Yard Expenses', val: -overview.pnl.operating_expenses },
                         { label: 'Add: Vendor Discounts / Write-offs', val: overview.pnl.vendor_discounts, color: 'info.main' },
-                        { label: 'Add: Other Daybook Income', val: overview.pnl.other_income, color: 'success.main' },
+                        { label: 'Add: Other Income', val: overview.pnl.other_income, color: 'success.main' },
                       ].map((row) => (
                         <Box key={row.label}>
                           {row.divider && <Divider sx={{ my: 0.75 }} />}
@@ -679,13 +684,13 @@ export default function AccountingPage() {
                     <Divider sx={{ my: 2 }} />
                     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                       <Button size="small" variant="outlined" startIcon={<MenuBookRoundedIcon />} onClick={() => setTab(1)}>
-                        Open Day Book
+                        All Money In / Out
                       </Button>
                       <Button size="small" variant="outlined" onClick={() => setTab(2)}>
-                        View Journal (Dr/Cr)
+                        Cash Drawer
                       </Button>
-                      <Button size="small" variant="outlined" onClick={() => setTab(3)}>
-                        Petty Cash Book
+                      <Button size="small" variant="outlined" onClick={() => setTab(4)}>
+                        Audit Journal (Dr/Cr)
                       </Button>
                     </Stack>
                   </CardContent>
@@ -811,8 +816,8 @@ export default function AccountingPage() {
         </Stack>
       )}
 
-      {/* TAB 2: DOUBLE-ENTRY JOURNAL REGISTER */}
-      {tab === 2 && (
+      {/* TAB 4: DOUBLE-ENTRY AUDIT JOURNAL REGISTER */}
+      {tab === 4 && (
         <Card>
           <TableToolbar
             search={jvSearch}
@@ -885,8 +890,8 @@ export default function AccountingPage() {
         </Card>
       )}
 
-      {/* TAB 3: PETTY CASH BOOK */}
-      {tab === 3 && (
+      {/* TAB 2: CASH DRAWER (PETTY CASH BOOK + MORNING CHECKS) */}
+      {tab === 2 && (
         <Stack spacing={2}>
           <Grid container spacing={2}>
             <Grid item xs={6} sm={3}>
@@ -969,11 +974,79 @@ export default function AccountingPage() {
               </Table>
             </TableContainer>
           </Card>
+
+          {/* Daily Cash Drawer Audit History (Opening & Closing) */}
+          <Card>
+            <Box sx={{ px: 2.5, py: 2, borderBottom: 1, borderColor: 'divider' }}>
+              <Typography variant="subtitle1" fontWeight={700}>Daily Cash Drawer Log (Opening & Closing)</Typography>
+              <Typography variant="caption" color="text.secondary">
+                Morning opening counts and end-of-day closing counts recorded by each yard
+              </Typography>
+            </Box>
+            {cashChecks.length === 0 ? (
+              <Box sx={{ p: 2.5 }}>
+                <Alert severity="info">No cash drawer checks recorded yet.</Alert>
+              </Box>
+            ) : (
+              <TableContainer>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Date</TableCell>
+                      {showTenantColumn && <TableCell>Yard</TableCell>}
+                      <TableCell align="right">Opening Count</TableCell>
+                      <TableCell align="right">Open Diff</TableCell>
+                      <TableCell align="right">Closing Expected</TableCell>
+                      <TableCell align="right">Closing Count</TableCell>
+                      <TableCell align="right">Close Diff</TableCell>
+                      <TableCell align="center">Status</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {cashChecks.map((ck) => {
+                      const oDiff = Number(ck.difference || 0);
+                      const cDiff = Number(ck.closing_difference || 0);
+                      return (
+                        <TableRow key={ck.id} hover>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDate(ck.check_date)}</TableCell>
+                          {showTenantColumn && <TableCell>{ck.yard_name}</TableCell>}
+                          <TableCell align="right" sx={{ fontWeight: 600 }}>{formatCurrency(ck.counted_cash)}</TableCell>
+                          <TableCell align="right">
+                            <Chip
+                              size="small"
+                              color={Math.abs(oDiff) < 0.01 ? 'success' : oDiff < 0 ? 'error' : 'info'}
+                              label={Math.abs(oDiff) < 0.01 ? 'Matched' : `${oDiff > 0 ? '+' : ''}${formatCurrency(oDiff)}`}
+                            />
+                          </TableCell>
+                          <TableCell align="right">{ck.is_closed ? formatCurrency(ck.closing_expected_cash) : '—'}</TableCell>
+                          <TableCell align="right" sx={{ fontWeight: 700 }}>{ck.is_closed ? formatCurrency(ck.closing_counted_cash) : '—'}</TableCell>
+                          <TableCell align="right">
+                            {ck.is_closed ? (
+                              <Chip
+                                size="small"
+                                color={Math.abs(cDiff) < 0.01 ? 'success' : cDiff < 0 ? 'error' : 'info'}
+                                label={Math.abs(cDiff) < 0.01 ? 'Matched' : `${cDiff > 0 ? '+' : ''}${formatCurrency(cDiff)}`}
+                              />
+                            ) : (
+                              '—'
+                            )}
+                          </TableCell>
+                          <TableCell align="center">
+                            <Chip size="small" label={ck.is_closed ? 'Closed' : 'Open'} color={ck.is_closed ? 'success' : 'warning'} variant="outlined" />
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+          </Card>
         </Stack>
       )}
 
-      {/* TAB 4: MANUAL VOUCHERS (CRUD) */}
-      {tab === 4 && (
+      {/* TAB 3: DAILY EXPENSES & INCOME (CRUD) */}
+      {tab === 3 && (
         <Card>
           <TableToolbar
             search={manSearch}

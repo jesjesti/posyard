@@ -37,6 +37,7 @@ import CancelRoundedIcon from '@mui/icons-material/CancelRounded';
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded';
 import api, { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useCashCheck } from '../context/CashCheckContext';
 import { useToast } from '../context/ToastContext';
 import {
   CUSTOMER_TYPE_LABELS,
@@ -58,6 +59,7 @@ const emptyItem = () => ({ product_id: '', quantity: '1', unit_price: '' });
 
 export default function SalesPage() {
   const { user, tenantParams, selectedTenantId, showTenantColumn, isSuperAdmin, yards } = useAuth();
+  const { cashCheckPending, openCashDialog } = useCashCheck();
   const { showSuccess, showError } = useToast();
 
   const [sales, setSales] = useState([]);
@@ -484,6 +486,21 @@ export default function SalesPage() {
         <Box component="form" onSubmit={handleSubmit}>
           <DialogTitle sx={{ fontWeight: 700 }}>New Sale Bill</DialogTitle>
           <DialogContent dividers>
+            {!isSuperAdmin && cashCheckPending && (
+              <Alert
+                severity="warning"
+                variant="filled"
+                sx={{ mb: 2.5 }}
+                action={
+                  <Button color="inherit" size="small" variant="outlined" onClick={() => openCashDialog(0)} sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+                    Mark Petty Cash Now
+                  </Button>
+                }
+              >
+                <strong>Today’s Petty Cash is not marked yet!</strong> Please mark your cash in drawer before completing sales today.
+              </Alert>
+            )}
+
             {isSuperAdmin && yards.length === 0 ? (
               <Alert severity="warning">
                 Head Office cannot make sales directly. Please create a Yard account first under <strong>Manage Yards</strong>.

@@ -320,6 +320,220 @@ router.put(
   })
 );
 
+async function computeYardDaySummary(req, today) {
+  const pool = getPool();
+  const ledger = await buildIntegratedLedger(req, { from: today, to: today });
+
+  const [existingRows] = await pool.query(
+    `SELECT * FROM daily_cash_checks WHERE tenant_id = ? AND check_date = ? LIMIT 1`,
+    [req.user.id, today]
+  );
+  const existing = existingRows[0] || null;
+
+  let totalSales = 0, cashSales = 0, bankSales = 0, creditSales = 0;
+  let settlementsCash = 0, settlementsBank = 0;
+  let vendorPaidCash = 0, vendorPaidBank = 0;
+  let vehiclePaidCash = 0, vehiclePaidBank = 0;
+  let transportCost = 0, transportPaid = 0, transportDue = 0;
+  let expensesCash = 0, expensesBank = 0;
+  let otherIncomeCash = 0, otherIncomeBank = 0;
+  let cashIn = 0, cashOut = 0;
+  let totalDebit = 0, totalCredit = 0;
+
+  for (const v of ledger.vouchers) {
+    if (v.cash_delta > 0) cashIn += v.cash_delta;
+    if (v.cash_delta < 0) cashOut += Math.abs(v.cash_delta);
+    totalCredit += v.pay_in;
+    totalDebit += v.pay_out;
+
+    if (v.source_type === 'SALE') {
+      totalSales += v.revenue_amt;
+      creditSales += v.credit_sales_amt;
+      if (v.cash_delta > 0) cashSales += v.cash_delta;
+      if (v.bank_delta > 0) bankSales += v.bank_delta;
+    } else if (v.source_type === 'CUSTOMER_PAYMENT') {
+      if (v.cash_delta > 0) settlementsCash += v.cash_delta;
+      if (v.bank_delta > 0) settlementsBank += v.bank_delta;
+    } else if (v.source_type === 'VENDOR_PAYMENT') {
+      if (v.cash_delta < 0) vendorPaidCash += Math.abs(v.cash_delta);
+      if (v.bank_delta < 0) vendorPaidBank += Math.abs(v.bank_delta);
+    } else if (v.source_type === 'VEHICLE_PAYMENT') {
+      if (v.cash_delta < 0) vehiclePaidCash += Math.abs(v.cash_delta);
+      if (v.bank_delta < 0) vehiclePaidBank += Math.abs(v.bank_delta);
+    } else if (v.source_type === 'FREIGHT') {
+      transportCost += v.expense_amt;
+      transportPaid += v.pay_out;
+      transportDue += Math.max(0, v.expense_amt - v.pay_out);
+    } else if (v.source_type === 'MANUAL') {
+      if (v.voucher_type === 'PAYMENT') {
+        if (v.cash_delta < 0) expensesCash += Math.abs(v.cash_delta);
+        if (v.bank_delta < 0) expensesBank += Math.abs(v.bank_delta);
+      } else if (v.voucher_type === 'RECEIPT') {
+        if (v.cash_delta > 0) otherIncomeCash += v.cash_delta;
+        if (v.bank_delta > 0) otherIncomeBank += v.bank_delta;
+      }
+    }
+  }
+
+  // Expected closing cash starts from today's counted opening cash (if marked), otherwise ledger opening cash
+  const openingBase = existing ? Number(existing.counted_cash) : ledger.openingCash;
+  const expectedClosingCash = round2(openingBase + cashIn - cashOut);
+
+  return {
+    existing,
+    expectedOpeningCash: ledger.openingCash,
+    daySummary: {
+      opening_cash: round2(openingBase),
+      total_sales: round2(totalSales),
+      cash_sales: round2(cashSales),
+      bank_sales: round2(bankSales),
+      credit_sales: round2(creditSales),
+      settlements_cash: round2(settlementsCash),
+      settlements_bank: round2(settlementsBank),
+      vendor_paid_cash: round2(vendorPaidCash),
+      vendor_paid_bank: round2(vendorPaidBank),
+      vehicle_paid_cash: round2(vehiclePaidCash),
+      vehicle_paid_bank: round2(vehiclePaidBank),
+      transport_cost: round2(transportCost),
+      transport_paid: round2(transportPaid),
+      transport_due: round2(transportDue),
+      expenses_cash: round2(expensesCash),
+      expenses_bank: round2(expensesBank),
+      other_income_cash: round2(otherIncomeCash),
+      other_income_bank: round2(otherIncomeBank),
+      total_cash_in: round2(cashIn),
+      total_cash_out: round2(cashOut),
+      total_money_in: round2(totalCredit),
+      total_money_out: round2(totalDebit),
+      expected_closing_cash: expectedClosingCash,
+    },
+  };
+}
+
+// GET /api/accounting/daily-cash-check/status - Opening status + live end-of-day Cash Drawer summary
+router.get(
+  '/daily-cash-check/status',
+  asyncHandler(async (req, res) => {
+    const today = new Date().toISOString().slice(0, 10);
+    if (req.user.is_super_admin) {
+      return res.json({ required: false, is_closed: false, date: today, expected_cash: 0, existingCheck: null, daySummary: null });
+    }
+
+    const { existing, expectedOpeningCash, daySummary } = await computeYardDaySummary(req, today);
+    return res.json({
+      required: !existing,
+      is_closed: Boolean(existing?.is_closed),
+      date: today,
+      expected_cash: expectedOpeningCash,
+      existingCheck: existing,
+      daySummary,
+    });
+  })
+);
+
+// POST /api/accounting/daily-cash-check - Save/edit yard's morning opening cash count
+router.post(
+  '/daily-cash-check',
+  asyncHandler(async (req, res) => {
+    if (req.user.is_super_admin) {
+      throw new HttpError(400, 'Cash drawer check is only for yard accounts.');
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const countedCash = round2(parseNumber(req.body.counted_cash, 'Counted cash in drawer', { min: 0 }));
+    const notes = optionalText(req.body.notes, 500);
+
+    const ledger = await buildIntegratedLedger(req, { from: today, to: today });
+    const expectedCash = round2(ledger.openingCash);
+    const difference = round2(countedCash - expectedCash);
+
+    const pool = getPool();
+    await pool.query(
+      `INSERT INTO daily_cash_checks (tenant_id, check_date, expected_cash, counted_cash, difference, notes, checked_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE expected_cash = VALUES(expected_cash),
+                               counted_cash = VALUES(counted_cash),
+                               difference = VALUES(difference),
+                               notes = VALUES(notes),
+                               checked_by = VALUES(checked_by)`,
+      [req.user.id, today, expectedCash, countedCash, difference, notes, req.user.id]
+    );
+
+    const [rows] = await pool.query(
+      `SELECT * FROM daily_cash_checks WHERE tenant_id = ? AND check_date = ? LIMIT 1`,
+      [req.user.id, today]
+    );
+    res.status(201).json({ check: rows[0] });
+  })
+);
+
+// POST /api/accounting/daily-cash-check/close - Save/edit end-of-day closing cash count
+router.post(
+  '/daily-cash-check/close',
+  asyncHandler(async (req, res) => {
+    if (req.user.is_super_admin) {
+      throw new HttpError(400, 'Cash drawer closing is only for yard accounts.');
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const countedCash = round2(parseNumber(req.body.counted_cash, 'Closing counted cash', { min: 0 }));
+    const notes = optionalText(req.body.notes, 500);
+
+    const { existing, expectedOpeningCash, daySummary } = await computeYardDaySummary(req, today);
+    const expectedClosing = daySummary.expected_closing_cash;
+    const difference = round2(countedCash - expectedClosing);
+
+    const pool = getPool();
+    if (!existing) {
+      // Auto-record opening cash from ledger if closing directly so row always exists cleanly
+      await pool.query(
+        `INSERT INTO daily_cash_checks
+         (tenant_id, check_date, expected_cash, counted_cash, difference, notes, checked_by,
+          is_closed, closing_expected_cash, closing_counted_cash, closing_difference, closing_notes, closed_by, closed_at)
+         VALUES (?, ?, ?, ?, 0, 'Auto-filled on day close', ?, 1, ?, ?, ?, ?, ?, NOW())`,
+        [req.user.id, today, expectedOpeningCash, expectedOpeningCash, req.user.id, expectedClosing, countedCash, difference, notes, req.user.id]
+      );
+    } else {
+      await pool.query(
+        `UPDATE daily_cash_checks
+         SET is_closed = 1,
+             closing_expected_cash = ?,
+             closing_counted_cash = ?,
+             closing_difference = ?,
+             closing_notes = ?,
+             closed_by = ?,
+             closed_at = NOW()
+         WHERE id = ?`,
+        [expectedClosing, countedCash, difference, notes, req.user.id, existing.id]
+      );
+    }
+
+    const [rows] = await pool.query(
+      `SELECT * FROM daily_cash_checks WHERE tenant_id = ? AND check_date = ? LIMIT 1`,
+      [req.user.id, today]
+    );
+    res.json({ check: rows[0], daySummary });
+  })
+);
+
+// GET /api/accounting/daily-cash-check/history - Audit history of morning cash checks
+router.get(
+  '/daily-cash-check/history',
+  asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const scope = getReadTenantScope(req, 'dcc.tenant_id');
+    const [rows] = await pool.query(
+      `SELECT dcc.*, u.business_name AS yard_name, cb.name AS checked_by_name
+       FROM daily_cash_checks dcc
+       JOIN users u ON u.id = dcc.tenant_id
+       LEFT JOIN users cb ON cb.id = dcc.checked_by
+       WHERE ${scope.clause}
+       ORDER BY dcc.check_date DESC, dcc.id DESC
+       LIMIT 30`,
+      scope.params
+    );
+    res.json({ checks: rows });
+  })
+);
+
 // GET /api/accounting - Manual daybook entries list
 router.get(
   '/',
