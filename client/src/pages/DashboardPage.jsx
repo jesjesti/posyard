@@ -209,7 +209,7 @@ export default function DashboardPage() {
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value || todayInput())}
             InputLabelProps={{ shrink: true }}
-            sx={{ width: 165, bgcolor: 'background.paper' }}
+            sx={{ width: { xs: '100%', sm: 165 }, bgcolor: 'background.paper' }}
           />
         }
         actionLabel="New Sale Bill"

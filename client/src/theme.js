@@ -125,6 +125,20 @@ export function createAppTheme(mode = 'light') {
           paper: {
             borderRadius: 16,
             border: isDark ? '1px solid #24324A' : 'none',
+            '@media (max-width:600px)': {
+              margin: 12,
+              width: 'calc(100% - 24px)',
+              maxHeight: 'calc(100% - 24px)',
+              borderRadius: 14,
+            },
+          },
+        },
+      },
+      MuiTableContainer: {
+        styleOverrides: {
+          root: {
+            overflowX: 'auto',
+            WebkitOverflowScrolling: 'touch',
           },
         },
       },

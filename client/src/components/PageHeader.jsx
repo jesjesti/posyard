@@ -19,10 +19,21 @@ export default function PageHeader({ title, subtitle, actionLabel, actionIcon, o
           </Typography>
         )}
       </Box>
-      <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={1.25}
+        alignItems={{ xs: 'stretch', sm: 'center' }}
+        sx={{ width: { xs: '100%', sm: 'auto' }, flexWrap: 'wrap' }}
+      >
         {extra}
         {actionLabel && onAction && (
-          <Button variant="contained" size="large" startIcon={actionIcon} onClick={onAction}>
+          <Button
+            variant="contained"
+            size="large"
+            startIcon={actionIcon}
+            onClick={onAction}
+            sx={{ whiteSpace: 'nowrap', width: { xs: '100%', sm: 'auto' } }}
+          >
             {actionLabel}
           </Button>
         )}

@@ -197,14 +197,14 @@ export default function Layout() {
           ml: { md: `${DRAWER_WIDTH}px` },
         }}
       >
-        <Toolbar sx={{ justifyContent: 'space-between', gap: 2 }}>
-          <Stack direction="row" alignItems="center" spacing={1.5}>
+        <Toolbar sx={{ justifyContent: 'space-between', gap: 1, minHeight: { xs: 56, sm: 64 } }}>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0, flex: '1 1 auto' }}>
             {isMobile && (
-              <IconButton edge="start" onClick={() => setMobileOpen(true)}>
+              <IconButton edge="start" onClick={() => setMobileOpen(true)} aria-label="Open menu">
                 <MenuIcon />
               </IconButton>
             )}
-            <Typography variant="subtitle1" fontWeight={700} color="text.primary" noWrap>
+            <Typography variant="subtitle1" fontWeight={700} color="text.primary" noWrap sx={{ minWidth: 0 }}>
               {user?.business_name}
             </Typography>
             {isSuperAdmin && (
@@ -212,9 +212,9 @@ export default function Layout() {
             )}
           </Stack>
 
-          <Stack direction="row" alignItems="center" spacing={1.5}>
-            {isSuperAdmin && (
-              <FormControl size="small" sx={{ minWidth: { xs: 140, sm: 220 } }}>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ flexShrink: 0 }}>
+            {isSuperAdmin && !isMobile && (
+              <FormControl size="small" sx={{ minWidth: 220 }}>
                 <InputLabel id="tenant-filter-label">Viewing Yard</InputLabel>
                 <Select
                   labelId="tenant-filter-label"
@@ -236,29 +236,70 @@ export default function Layout() {
               <IconButton
                 onClick={toggleMode}
                 color="inherit"
+                aria-label="Toggle dark mode"
                 sx={{
                   border: 1,
                   borderColor: 'divider',
                   borderRadius: 2.5,
-                  width: 40,
-                  height: 40,
+                  width: 38,
+                  height: 38,
                 }}
               >
-                {isDark ? <LightModeRoundedIcon sx={{ color: '#FBBF24' }} /> : <DarkModeRoundedIcon />}
+                {isDark ? <LightModeRoundedIcon sx={{ color: '#FBBF24' }} fontSize="small" /> : <DarkModeRoundedIcon fontSize="small" />}
               </IconButton>
             </Tooltip>
 
-            <Button
-              variant="outlined"
-              color="error"
-              startIcon={<LogoutRoundedIcon />}
-              onClick={handleLogout}
-              sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
-            >
-              Logout
-            </Button>
+            {isMobile ? (
+              <Tooltip title="Logout">
+                <IconButton
+                  onClick={handleLogout}
+                  color="error"
+                  aria-label="Logout"
+                  sx={{
+                    border: 1,
+                    borderColor: 'error.main',
+                    borderRadius: 2.5,
+                    width: 38,
+                    height: 38,
+                  }}
+                >
+                  <LogoutRoundedIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            ) : (
+              <Button
+                variant="outlined"
+                color="error"
+                startIcon={<LogoutRoundedIcon />}
+                onClick={handleLogout}
+                sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
+              >
+                Logout
+              </Button>
+            )}
           </Stack>
         </Toolbar>
+
+        {isSuperAdmin && isMobile && (
+          <Box sx={{ px: 2, pb: 1.25 }}>
+            <FormControl size="small" fullWidth>
+              <InputLabel id="mobile-tenant-filter-label">Viewing Yard</InputLabel>
+              <Select
+                labelId="mobile-tenant-filter-label"
+                label="Viewing Yard"
+                value={selectedTenantId}
+                onChange={(e) => setSelectedTenantId(e.target.value)}
+              >
+                <MenuItem value="all">All Yards (Consolidated)</MenuItem>
+                {yards.map((t) => (
+                  <MenuItem key={t.id} value={String(t.id)}>
+                    {t.business_name}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Box>
+        )}
       </AppBar>
 
       <Box component="nav" sx={{ width: { md: DRAWER_WIDTH }, flexShrink: { md: 0 } }}>
@@ -283,10 +324,11 @@ export default function Layout() {
         component="main"
         sx={{
           flexGrow: 1,
+          minWidth: 0,
           width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
-          pt: 10,
+          pt: isSuperAdmin && isMobile ? 16 : { xs: 9.5, sm: 10 },
           pb: 5,
-          px: { xs: 2, sm: 3, lg: 4 },
+          px: { xs: 1.5, sm: 3, lg: 4 },
         }}
       >
         <Outlet />

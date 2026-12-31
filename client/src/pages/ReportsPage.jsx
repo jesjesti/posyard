@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -13,6 +13,8 @@ import {
   Stack,
   TextField,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import PointOfSaleRoundedIcon from '@mui/icons-material/PointOfSaleRounded';
 import TrendingUpRoundedIcon from '@mui/icons-material/TrendingUpRounded';
@@ -210,6 +212,10 @@ export default function ReportsPage() {
   const { isSuperAdmin, yards, selectedTenantId } = useAuth();
   const { showError } = useToast();
 
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('lg'));
+  const filterPanelRef = useRef(null);
+
   const [selectedId, setSelectedId] = useState('sales');
   const [tenantId, setTenantId] = useState(selectedTenantId || 'all');
   const [filters, setFilters] = useState({ ...emptyFilters, ...getPresetRange('month') });
@@ -320,7 +326,17 @@ export default function ReportsPage() {
                             bgcolor: active ? 'background.subtle' : 'background.paper',
                           }}
                         >
-                          <CardActionArea onClick={() => setSelectedId(r.id)} sx={{ px: 1.75, py: 1.25 }}>
+                          <CardActionArea
+                            onClick={() => {
+                              setSelectedId(r.id);
+                              if (isMobile) {
+                                setTimeout(() => {
+                                  filterPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                }, 60);
+                              }
+                            }}
+                            sx={{ px: 1.75, py: 1.25 }}
+                          >
                             <Stack direction="row" spacing={1.5} alignItems="center">
                               <Box
                                 sx={{
@@ -358,7 +374,7 @@ export default function ReportsPage() {
         </Grid>
 
         {/* Right: Filter & Generate Panel */}
-        <Grid item xs={12} lg={7}>
+        <Grid item xs={12} lg={7} ref={filterPanelRef} sx={{ scrollMarginTop: 84 }}>
           <Card component="form" onSubmit={handleGenerate}>
             <CardContent sx={{ p: 3 }}>
               <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 0.75 }}>
