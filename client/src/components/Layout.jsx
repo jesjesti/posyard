@@ -1,0 +1,270 @@
+import { useState } from 'react';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import {
+  AppBar,
+  Avatar,
+  Box,
+  Chip,
+  Divider,
+  Drawer,
+  FormControl,
+  IconButton,
+  InputLabel,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  MenuItem,
+  Select,
+  Stack,
+  Toolbar,
+  Tooltip,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
+import MenuIcon from '@mui/icons-material/Menu';
+import DashboardRoundedIcon from '@mui/icons-material/DashboardRounded';
+import LocalShippingRoundedIcon from '@mui/icons-material/LocalShippingRounded';
+import Inventory2RoundedIcon from '@mui/icons-material/Inventory2Rounded';
+import PeopleAltRoundedIcon from '@mui/icons-material/PeopleAltRounded';
+import ReceiptLongRoundedIcon from '@mui/icons-material/ReceiptLongRounded';
+import PointOfSaleRoundedIcon from '@mui/icons-material/PointOfSaleRounded';
+import AccountBalanceWalletRoundedIcon from '@mui/icons-material/AccountBalanceWalletRounded';
+import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
+import SupervisorAccountRoundedIcon from '@mui/icons-material/SupervisorAccountRounded';
+import FoundationRoundedIcon from '@mui/icons-material/FoundationRounded';
+import { useAuth } from '../context/AuthContext';
+import TenantsDialog from './TenantsDialog';
+
+const DRAWER_WIDTH = 256;
+
+const NAV_ITEMS = [
+  { label: 'Dashboard', path: '/', icon: <DashboardRoundedIcon /> },
+  { label: 'Sales & Billing', path: '/sales', icon: <PointOfSaleRoundedIcon /> },
+  { label: 'Products & Stock', path: '/products', icon: <Inventory2RoundedIcon /> },
+  { label: 'Purchase Orders', path: '/purchases', icon: <ReceiptLongRoundedIcon /> },
+  { label: 'Vendors', path: '/vendors', icon: <LocalShippingRoundedIcon /> },
+  { label: 'Customers', path: '/customers', icon: <PeopleAltRoundedIcon /> },
+  { label: 'Accounting', path: '/accounting', icon: <AccountBalanceWalletRoundedIcon /> },
+];
+
+export default function Layout() {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [tenantsOpen, setTenantsOpen] = useState(false);
+
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user, logout, isSuperAdmin, tenants, selectedTenantId, setSelectedTenantId } = useAuth();
+
+  const handleNav = (path) => {
+    navigate(path);
+    if (isMobile) setMobileOpen(false);
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
+  const drawerContent = (
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', bgcolor: '#142740', color: '#FFFFFF' }}>
+      <Box sx={{ px: 2.5, py: 2.5, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+        <Box
+          sx={{
+            width: 40,
+            height: 40,
+            borderRadius: 2.5,
+            bgcolor: '#D97706',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#FFFFFF',
+            flexShrink: 0,
+          }}
+        >
+          <FoundationRoundedIcon />
+        </Box>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography variant="h6" sx={{ lineHeight: 1.1, fontSize: '1.15rem', color: '#FFFFFF' }}>
+            PosYard
+          </Typography>
+          <Typography variant="caption" sx={{ color: '#94A3B8' }} noWrap>
+            Building Materials POS
+          </Typography>
+        </Box>
+      </Box>
+
+      <Divider sx={{ borderColor: 'rgba(255,255,255,0.08)' }} />
+
+      <List sx={{ px: 1.5, py: 2, flexGrow: 1 }}>
+        {NAV_ITEMS.map((item) => {
+          const active = item.path === '/' ? location.pathname === '/' : location.pathname.startsWith(item.path);
+          return (
+            <ListItemButton
+              key={item.path}
+              onClick={() => handleNav(item.path)}
+              selected={active}
+              sx={{
+                mb: 0.75,
+                borderRadius: 2.5,
+                py: 1.25,
+                px: 1.75,
+                color: active ? '#FFFFFF' : '#CBD5E1',
+                bgcolor: active ? 'rgba(217, 119, 6, 0.22)' : 'transparent',
+                '&.Mui-selected': {
+                  bgcolor: 'rgba(217, 119, 6, 0.25)',
+                  borderLeft: '3px solid #F59E0B',
+                  '&:hover': { bgcolor: 'rgba(217, 119, 6, 0.32)' },
+                },
+                '&:hover': { bgcolor: 'rgba(255,255,255,0.06)' },
+              }}
+            >
+              <ListItemIcon sx={{ minWidth: 40, color: active ? '#FBBF24' : '#94A3B8' }}>{item.icon}</ListItemIcon>
+              <ListItemText
+                primary={item.label}
+                primaryTypographyProps={{ fontWeight: active ? 700 : 500, fontSize: '0.93rem' }}
+              />
+            </ListItemButton>
+          );
+        })}
+
+        {isSuperAdmin && (
+          <>
+            <Divider sx={{ borderColor: 'rgba(255,255,255,0.08)', my: 1.5 }} />
+            <ListItemButton
+              onClick={() => {
+                setTenantsOpen(true);
+                if (isMobile) setMobileOpen(false);
+              }}
+              sx={{
+                borderRadius: 2.5,
+                py: 1.2,
+                px: 1.75,
+                color: '#FDE68A',
+                '&:hover': { bgcolor: 'rgba(255,255,255,0.08)' },
+              }}
+            >
+              <ListItemIcon sx={{ minWidth: 40, color: '#FBBF24' }}>
+                <SupervisorAccountRoundedIcon />
+              </ListItemIcon>
+              <ListItemText primary="Manage Tenants" primaryTypographyProps={{ fontWeight: 600, fontSize: '0.92rem' }} />
+            </ListItemButton>
+          </>
+        )}
+      </List>
+
+      <Divider sx={{ borderColor: 'rgba(255,255,255,0.08)' }} />
+      <Box sx={{ p: 2 }}>
+        <Stack direction="row" spacing={1.25} alignItems="center">
+          <Avatar sx={{ bgcolor: '#2F5585', width: 38, height: 38, fontWeight: 700, fontSize: '0.95rem' }}>
+            {(user?.name || 'U')[0].toUpperCase()}
+          </Avatar>
+          <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+            <Typography variant="body2" fontWeight={600} noWrap sx={{ color: '#FFFFFF' }}>
+              {user?.name}
+            </Typography>
+            <Typography variant="caption" noWrap sx={{ color: '#94A3B8', display: 'block' }}>
+              {user?.business_name}
+            </Typography>
+          </Box>
+          <Tooltip title="Log out">
+            <IconButton size="small" onClick={handleLogout} sx={{ color: '#CBD5E1', '&:hover': { color: '#FFFFFF' } }}>
+              <LogoutRoundedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Stack>
+      </Box>
+    </Box>
+  );
+
+  return (
+    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
+      <AppBar
+        position="fixed"
+        color="inherit"
+        elevation={0}
+        sx={{
+          width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
+          ml: { md: `${DRAWER_WIDTH}px` },
+          borderBottom: '1px solid #E2E8F0',
+          bgcolor: '#FFFFFF',
+        }}
+      >
+        <Toolbar sx={{ justifyContent: 'space-between', gap: 2 }}>
+          <Stack direction="row" alignItems="center" spacing={1.5}>
+            {isMobile && (
+              <IconButton edge="start" onClick={() => setMobileOpen(true)}>
+                <MenuIcon />
+              </IconButton>
+            )}
+            <Box>
+              <Typography variant="subtitle1" fontWeight={700} color="text.primary" noWrap>
+                {user?.business_name}
+              </Typography>
+            </Box>
+            {isSuperAdmin && (
+              <Chip label="Super Admin" color="secondary" size="small" sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />
+            )}
+          </Stack>
+
+          <Stack direction="row" alignItems="center" spacing={1.5}>
+            {isSuperAdmin && (
+              <FormControl size="small" sx={{ minWidth: { xs: 140, sm: 220 } }}>
+                <InputLabel id="tenant-filter-label">Viewing Yard</InputLabel>
+                <Select
+                  labelId="tenant-filter-label"
+                  label="Viewing Yard"
+                  value={selectedTenantId}
+                  onChange={(e) => setSelectedTenantId(e.target.value)}
+                >
+                  <MenuItem value="all">All Tenants (Combined)</MenuItem>
+                  {tenants.map((t) => (
+                    <MenuItem key={t.id} value={String(t.id)}>
+                      {t.business_name} ({t.name})
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
+          </Stack>
+        </Toolbar>
+      </AppBar>
+
+      <Box component="nav" sx={{ width: { md: DRAWER_WIDTH }, flexShrink: { md: 0 } }}>
+        <Drawer
+          variant={isMobile ? 'temporary' : 'permanent'}
+          open={isMobile ? mobileOpen : true}
+          onClose={() => setMobileOpen(false)}
+          ModalProps={{ keepMounted: true }}
+          sx={{
+            '& .MuiDrawer-paper': {
+              boxSizing: 'border-box',
+              width: DRAWER_WIDTH,
+              border: 'none',
+            },
+          }}
+        >
+          {drawerContent}
+        </Drawer>
+      </Box>
+
+      <Box
+        component="main"
+        sx={{
+          flexGrow: 1,
+          width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
+          pt: 10,
+          pb: 5,
+          px: { xs: 2, sm: 3, lg: 4 },
+        }}
+      >
+        <Outlet />
+      </Box>
+
+      {isSuperAdmin && <TenantsDialog open={tenantsOpen} onClose={() => setTenantsOpen(false)} />}
+    </Box>
+  );
+}
