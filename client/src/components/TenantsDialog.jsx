@@ -26,6 +26,7 @@ import {
 import PersonAddAlt1Icon from '@mui/icons-material/PersonAddAlt1';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded';
+import KeyRoundedIcon from '@mui/icons-material/KeyRounded';
 import api, { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -48,6 +49,9 @@ export default function TenantsDialog({ open, onClose }) {
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, tenant: null, loading: false });
+  const [resetModal, setResetModal] = useState({ open: false, user: null });
+  const [resetForm, setResetForm] = useState({ password: '', confirm: '' });
+  const [resetting, setResetting] = useState(false);
 
   const openCreate = () => {
     setEditing(null);
@@ -103,6 +107,31 @@ export default function TenantsDialog({ open, onClose }) {
     }
   };
 
+  const openResetPassword = (t) => {
+    setResetForm({ password: '', confirm: '' });
+    setResetModal({ open: true, user: t });
+  };
+
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    if (resetForm.password !== resetForm.confirm) {
+      showError('Passwords do not match.');
+      return;
+    }
+    setResetting(true);
+    try {
+      const { data } = await api.post(`/auth/tenants/${resetModal.user.id}/reset-password`, {
+        password: resetForm.password,
+      });
+      showSuccess(data.message || 'Password reset successfully.');
+      setResetModal({ open: false, user: null });
+    } catch (err) {
+      showError(getErrorMessage(err));
+    } finally {
+      setResetting(false);
+    }
+  };
+
   return (
     <>
       <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
@@ -123,7 +152,7 @@ export default function TenantsDialog({ open, onClose }) {
         </DialogTitle>
         <DialogContent dividers>
           {showForm && (
-            <Paper variant="outlined" sx={{ p: 2.5, mb: 3, bgcolor: '#F8FAFC' }} component="form" onSubmit={handleSave}>
+            <Paper variant="outlined" sx={{ p: 2.5, mb: 3, bgcolor: 'background.subtle' }} component="form" onSubmit={handleSave}>
               <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 2 }}>
                 {editing ? `Edit Yard: ${editing.business_name}` : 'Create New Yard Account'}
               </Typography>
@@ -229,6 +258,11 @@ export default function TenantsDialog({ open, onClose }) {
                             View Yard
                           </Button>
                         )}
+                        <Tooltip title="Reset Password">
+                          <IconButton size="small" color="secondary" onClick={() => openResetPassword(t)}>
+                            <KeyRoundedIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
                         <Tooltip title="Edit Account">
                           <IconButton size="small" onClick={() => openEdit(t)}>
                             <EditRoundedIcon fontSize="small" />
@@ -270,6 +304,43 @@ export default function TenantsDialog({ open, onClose }) {
         onClose={() => setDeleteConfirm({ open: false, tenant: null, loading: false })}
         onConfirm={handleDelete}
       />
+
+      <Dialog open={resetModal.open} onClose={() => setResetModal({ open: false, user: null })} maxWidth="xs" fullWidth>
+        <Box component="form" onSubmit={handleResetPassword}>
+          <DialogTitle sx={{ fontWeight: 700 }}>Reset Password</DialogTitle>
+          <DialogContent dividers>
+            <Alert severity="info" sx={{ mb: 2 }}>
+              Resetting password for <strong>{resetModal.user?.name}</strong> (@{resetModal.user?.username})
+            </Alert>
+            <Stack spacing={2}>
+              <TextField
+                label="New Password *"
+                type="password"
+                value={resetForm.password}
+                onChange={(e) => setResetForm({ ...resetForm, password: e.target.value })}
+                helperText="Minimum 6 characters"
+                autoFocus
+                required
+              />
+              <TextField
+                label="Confirm New Password *"
+                type="password"
+                value={resetForm.confirm}
+                onChange={(e) => setResetForm({ ...resetForm, confirm: e.target.value })}
+                required
+              />
+            </Stack>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, py: 2 }}>
+            <Button onClick={() => setResetModal({ open: false, user: null })} color="inherit" variant="outlined">
+              Cancel
+            </Button>
+            <Button type="submit" variant="contained" color="secondary" disabled={resetting}>
+              {resetting ? 'Resetting...' : 'Reset Password'}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
     </>
   );
 }

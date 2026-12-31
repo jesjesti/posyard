@@ -447,7 +447,7 @@ export default function PurchasesPage() {
                     const prod = products.find((p) => String(p.id) === String(item.product_id));
                     const lineTotal = Number(item.quantity || 0) * Number(item.unit_price || 0);
                     return (
-                      <Paper key={idx} variant="outlined" sx={{ p: 1.5, bgcolor: '#F8FAFC' }}>
+                      <Paper key={idx} variant="outlined" sx={{ p: 1.5, bgcolor: 'background.subtle' }}>
                         <Grid container spacing={1.5} alignItems="center">
                           <Grid item xs={12} sm={5}>
                             <TextField
@@ -456,7 +456,7 @@ export default function PurchasesPage() {
                               value={item.product_id}
                               onChange={(e) => handleProductPick(idx, e.target.value)}
                               required
-                              sx={{ bgcolor: '#FFFFFF' }}
+                              sx={{ bgcolor: 'background.paper' }}
                             >
                               {products.map((p) => (
                                 <MenuItem key={p.id} value={String(p.id)}>
@@ -473,7 +473,7 @@ export default function PurchasesPage() {
                               value={item.quantity}
                               onChange={(e) => updateItem(idx, { quantity: e.target.value })}
                               required
-                              sx={{ bgcolor: '#FFFFFF' }}
+                              sx={{ bgcolor: 'background.paper' }}
                             />
                           </Grid>
                           <Grid item xs={6} sm={2.5}>
@@ -484,7 +484,7 @@ export default function PurchasesPage() {
                               value={item.unit_price}
                               onChange={(e) => updateItem(idx, { unit_price: e.target.value })}
                               required
-                              sx={{ bgcolor: '#FFFFFF' }}
+                              sx={{ bgcolor: 'background.paper' }}
                             />
                           </Grid>
                           <Grid item xs={10} sm={1.5}>
@@ -531,7 +531,7 @@ export default function PurchasesPage() {
                     />
                   </Grid>
                   <Grid item xs={12} sm={4}>
-                    <Paper sx={{ p: 2, bgcolor: '#142740', color: '#FFFFFF', textAlign: 'right' }}>
+                    <Paper sx={{ p: 2, bgcolor: 'background.highlightPanel', color: '#FFFFFF', textAlign: 'right' }}>
                       <Typography variant="caption" sx={{ color: '#CBD5E1' }}>
                         PURCHASE ORDER TOTAL
                       </Typography>

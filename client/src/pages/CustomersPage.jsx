@@ -32,6 +32,7 @@ import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded';
 import PaymentsRoundedIcon from '@mui/icons-material/PaymentsRounded';
 import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
+import PrintRoundedIcon from '@mui/icons-material/PrintRounded';
 import api, { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -89,6 +90,7 @@ export default function CustomersPage() {
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, customer: null, loading: false });
   const [deletePayConfirm, setDeletePayConfirm] = useState({ open: false, payment: null, loading: false });
   const [printOpen, setPrintOpen] = useState(false);
+  const [ledgerPrintOpen, setLedgerPrintOpen] = useState(false);
 
   const loadCustomers = useCallback(async () => {
     setLoading(true);
@@ -561,14 +563,23 @@ export default function CustomersPage() {
             </Typography>
           </Box>
           {ledgerModal.data?.customer && (
-            <Button
-              variant="contained"
-              color="success"
-              startIcon={<PaymentsRoundedIcon />}
-              onClick={() => openSettle({ ...ledgerModal.data.customer, credit_balance: ledgerModal.data.summary.credit_balance })}
-            >
-              Receive Payment
-            </Button>
+            <Stack direction="row" spacing={1}>
+              <Button
+                variant="outlined"
+                startIcon={<PrintRoundedIcon />}
+                onClick={() => setLedgerPrintOpen(true)}
+              >
+                Print PDF
+              </Button>
+              <Button
+                variant="contained"
+                color="success"
+                startIcon={<PaymentsRoundedIcon />}
+                onClick={() => openSettle({ ...ledgerModal.data.customer, credit_balance: ledgerModal.data.summary.credit_balance })}
+              >
+                Receive Payment
+              </Button>
+            </Stack>
           )}
         </DialogTitle>
         <DialogContent dividers>
@@ -761,6 +772,29 @@ export default function CustomersPage() {
           },
         ]}
       />
+      {ledgerModal.data?.customer && (
+        <PrintReportDialog
+          open={ledgerPrintOpen}
+          onClose={() => setLedgerPrintOpen(false)}
+          title={`Print Ledger — ${ledgerModal.data.customer.name}`}
+          endpoint={`/api/reports/customers/${ledgerModal.data.customer.id}/ledger/pdf`}
+          showDateRange
+          initialFilters={{ section: 'ALL' }}
+          fields={[
+            {
+              name: 'section',
+              label: 'Include Entries',
+              type: 'select',
+              fullWidth: true,
+              options: [
+                { value: 'ALL', label: 'Both Sales Bills & Settlements' },
+                { value: 'PAYMENTS', label: 'Settlements Only' },
+                { value: 'SALES', label: 'Sales / Credit Bills Only' },
+              ],
+            },
+          ]}
+        />
+      )}
     </Box>
   );
 }

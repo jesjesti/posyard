@@ -584,7 +584,16 @@ export default function SalesPage() {
                         <Paper
                           key={idx}
                           variant="outlined"
-                          sx={{ p: 1.5, bgcolor: overStock ? '#FEF2F2' : '#F8FAFC', borderColor: overStock ? 'error.main' : 'divider' }}
+                          sx={{
+                            p: 1.5,
+                            bgcolor: (theme) =>
+                              overStock
+                                ? theme.palette.mode === 'dark'
+                                  ? 'rgba(248, 113, 113, 0.14)'
+                                  : '#FEF2F2'
+                                : theme.palette.background.subtle,
+                            borderColor: overStock ? 'error.main' : 'divider',
+                          }}
                         >
                           <Grid container spacing={1.5} alignItems="center">
                             <Grid item xs={12} sm={5}>
@@ -594,7 +603,7 @@ export default function SalesPage() {
                                 value={item.product_id}
                                 onChange={(e) => handleProductPick(idx, e.target.value)}
                                 required
-                                sx={{ bgcolor: '#FFFFFF' }}
+                                sx={{ bgcolor: 'background.paper' }}
                                 helperText={
                                   prod
                                     ? `Available in selected yard: ${formatQty(available)} ${prod.unit}`
@@ -621,7 +630,7 @@ export default function SalesPage() {
                                 error={Boolean(overStock)}
                                 helperText={overStock ? `Only ${formatQty(available)} left` : ''}
                                 required
-                                sx={{ bgcolor: '#FFFFFF' }}
+                                sx={{ bgcolor: 'background.paper' }}
                               />
                             </Grid>
                             <Grid item xs={6} sm={2.5}>
@@ -632,7 +641,7 @@ export default function SalesPage() {
                                 value={item.unit_price}
                                 onChange={(e) => updateItem(idx, { unit_price: e.target.value })}
                                 required
-                                sx={{ bgcolor: '#FFFFFF' }}
+                                sx={{ bgcolor: 'background.paper' }}
                               />
                             </Grid>
                             <Grid item xs={10} sm={1.5}>
@@ -661,7 +670,7 @@ export default function SalesPage() {
                   <Typography variant="subtitle2" color="text.secondary" fontWeight={700} sx={{ mb: 1.5 }}>
                     3. TRANSPORT VEHICLE & FREIGHT (OPTIONAL)
                   </Typography>
-                  <Paper variant="outlined" sx={{ p: 2, bgcolor: '#FAFBFD', mb: 2 }}>
+                  <Paper variant="outlined" sx={{ p: 2, bgcolor: 'background.toolbar', mb: 2 }}>
                     <Grid container spacing={2}>
                       <Grid item xs={12} sm={5}>
                         <TextField
@@ -669,7 +678,7 @@ export default function SalesPage() {
                           label="Linked Transport Vehicle"
                           value={form.transport_vehicle_id}
                           onChange={(e) => handleVehiclePick(e.target.value)}
-                          sx={{ bgcolor: '#FFFFFF' }}
+                          sx={{ bgcolor: 'background.paper' }}
                         >
                           <MenuItem value="">— None / Customer Pickup —</MenuItem>
                           {vehicles.map((v) => (
@@ -688,7 +697,7 @@ export default function SalesPage() {
                               inputProps={{ step: '0.01', min: '0' }}
                               value={form.transport_cost}
                               onChange={(e) => setForm({ ...form, transport_cost: e.target.value })}
-                              sx={{ bgcolor: '#FFFFFF' }}
+                              sx={{ bgcolor: 'background.paper' }}
                             />
                           </Grid>
                           <Grid item xs={6} sm={3.5}>
@@ -697,7 +706,7 @@ export default function SalesPage() {
                               label="Freight Settlement"
                               value={form.transport_payment_status}
                               onChange={(e) => setForm({ ...form, transport_payment_status: e.target.value })}
-                              sx={{ bgcolor: '#FFFFFF' }}
+                              sx={{ bgcolor: 'background.paper' }}
                             >
                               <MenuItem value="CREDIT">Credit (Pay Later)</MenuItem>
                               <MenuItem value="PAID">Paid Now</MenuItem>
@@ -712,7 +721,7 @@ export default function SalesPage() {
                                 inputProps={{ step: '0.01', min: '0' }}
                                 value={form.transport_paid_amount}
                                 onChange={(e) => setForm({ ...form, transport_paid_amount: e.target.value })}
-                                sx={{ bgcolor: '#FFFFFF' }}
+                                sx={{ bgcolor: 'background.paper' }}
                               />
                             </Grid>
                           )}
@@ -724,7 +733,7 @@ export default function SalesPage() {
                             placeholder="e.g., KL-07-CD-9988"
                             value={form.vehicle_number}
                             onChange={(e) => setForm({ ...form, vehicle_number: e.target.value })}
-                            sx={{ bgcolor: '#FFFFFF' }}
+                            sx={{ bgcolor: 'background.paper' }}
                           />
                         </Grid>
                       )}
@@ -742,7 +751,7 @@ export default function SalesPage() {
 
                 {/* Right column: Sale Payment Type, Discount, GST Info Toggle, Summary */}
                 <Grid item xs={12} lg={4}>
-                  <Paper variant="outlined" sx={{ p: 2.5, bgcolor: '#F8FAFC' }}>
+                  <Paper variant="outlined" sx={{ p: 2.5, bgcolor: 'background.subtle' }}>
                     <Typography variant="subtitle2" color="text.secondary" fontWeight={700} sx={{ mb: 2 }}>
                       4. DISCOUNT & PAYMENT
                     </Typography>
@@ -755,7 +764,7 @@ export default function SalesPage() {
                             label="Discount Type"
                             value={form.discount_type}
                             onChange={(e) => setForm({ ...form, discount_type: e.target.value })}
-                            sx={{ bgcolor: '#FFFFFF' }}
+                            sx={{ bgcolor: 'background.paper' }}
                           >
                             <MenuItem value="FLAT">Flat (₹)</MenuItem>
                             <MenuItem value="PERCENT">Percent (%)</MenuItem>
@@ -768,12 +777,12 @@ export default function SalesPage() {
                             inputProps={{ step: '0.01', min: '0' }}
                             value={form.discount_value}
                             onChange={(e) => setForm({ ...form, discount_value: e.target.value })}
-                            sx={{ bgcolor: '#FFFFFF' }}
+                            sx={{ bgcolor: 'background.paper' }}
                           />
                         </Grid>
                       </Grid>
 
-                      <Paper variant="outlined" sx={{ px: 1.5, py: 0.75, bgcolor: '#FFFFFF' }}>
+                      <Paper variant="outlined" sx={{ px: 1.5, py: 0.75, bgcolor: 'background.paper' }}>
                         <FormControlLabel
                           control={
                             <Switch
@@ -808,7 +817,7 @@ export default function SalesPage() {
                           onChange={(_, val) => {
                             if (val) setForm((p) => ({ ...p, sale_payment_type: val, paid_amount: '' }));
                           }}
-                          sx={{ bgcolor: '#FFFFFF' }}
+                          sx={{ bgcolor: 'background.paper' }}
                         >
                           <ToggleButton value="PAID">Paid Now</ToggleButton>
                           <ToggleButton value="PARTIAL">Partial</ToggleButton>
@@ -822,7 +831,7 @@ export default function SalesPage() {
                           label="Payment Mode"
                           value={form.payment_mode}
                           onChange={(e) => setForm({ ...form, payment_mode: e.target.value })}
-                          sx={{ bgcolor: '#FFFFFF' }}
+                          sx={{ bgcolor: 'background.paper' }}
                         >
                           {PAYMENT_MODES.map((m) => (
                             <MenuItem key={m} value={m}>
@@ -839,7 +848,7 @@ export default function SalesPage() {
                           inputProps={{ step: '0.01', min: '0' }}
                           value={form.paid_amount}
                           onChange={(e) => setForm({ ...form, paid_amount: e.target.value })}
-                          sx={{ bgcolor: '#FFFFFF' }}
+                          sx={{ bgcolor: 'background.paper' }}
                           required
                         />
                       )}
@@ -861,7 +870,7 @@ export default function SalesPage() {
                         )}
                       </Stack>
 
-                      <Paper sx={{ p: 2, bgcolor: '#142740', color: '#FFFFFF' }}>
+                      <Paper sx={{ p: 2, bgcolor: 'background.highlightPanel', color: '#FFFFFF' }}>
                         <Stack direction="row" justifyContent="space-between" alignItems="center">
                           <Typography variant="body2" sx={{ color: '#CBD5E1' }}>FINAL PRICE</Typography>
                           <Typography variant="h5" sx={{ color: '#FBBF24' }}>{formatCurrency(finalAmount)}</Typography>

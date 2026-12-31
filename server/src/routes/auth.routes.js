@@ -191,6 +191,32 @@ router.put(
   })
 );
 
+// POST /api/auth/tenants/:id/reset-password (Super Admin only - reset password for any user)
+router.post(
+  '/tenants/:id/reset-password',
+  requireAuth,
+  requireSuperAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new HttpError(400, 'Invalid user ID.');
+    }
+    const newPassword = requireText(req.body.password, 'New password', 100);
+    if (newPassword.length < 6) {
+      throw new HttpError(400, 'New password must be at least 6 characters long.');
+    }
+
+    const pool = getPool();
+    const [existing] = await pool.query(`SELECT id, username FROM users WHERE id = ? AND is_deleted = 0`, [id]);
+    if (!existing.length) throw new HttpError(404, 'User account not found.');
+
+    const hash = await bcrypt.hash(newPassword, 10);
+    await pool.query(`UPDATE users SET password_hash = ? WHERE id = ?`, [hash, id]);
+
+    res.json({ message: `Password reset successfully for @${existing[0].username}.` });
+  })
+);
+
 // DELETE /api/auth/tenants/:id (Soft delete yard account)
 router.delete(
   '/tenants/:id',

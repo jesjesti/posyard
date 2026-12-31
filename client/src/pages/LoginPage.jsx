@@ -37,7 +37,10 @@ export default function LoginPage() {
         alignItems: 'center',
         justifyContent: 'center',
         p: 2.5,
-        background: 'linear-gradient(145deg, #EEF2F6 0%, #E2E8F0 100%)',
+        background: (theme) =>
+          theme.palette.mode === 'dark'
+            ? 'linear-gradient(145deg, #0B1220 0%, #142034 100%)'
+            : 'linear-gradient(145deg, #EEF2F6 0%, #E2E8F0 100%)',
       }}
     >
       <Paper
@@ -46,8 +49,12 @@ export default function LoginPage() {
           width: '100%',
           maxWidth: 420,
           p: { xs: 3.5, sm: 4.5 },
-          border: '1px solid #CBD5E1',
-          boxShadow: '0 12px 32px rgba(15, 23, 42, 0.08)',
+          border: 1,
+          borderColor: 'divider',
+          boxShadow: (theme) =>
+            theme.palette.mode === 'dark'
+              ? '0 12px 32px rgba(0, 0, 0, 0.4)'
+              : '0 12px 32px rgba(15, 23, 42, 0.08)',
         }}
       >
         <Stack alignItems="center" spacing={1} sx={{ mb: 3.5 }}>

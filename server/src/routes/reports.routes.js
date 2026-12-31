@@ -645,4 +645,334 @@ router.get(
   })
 );
 
+// GET /api/reports/vendors/:id/ledger/pdf
+router.get(
+  '/vendors/:id/ledger/pdf',
+  asyncHandler(async (req, res) => {
+    const vendorId = Number(req.params.id);
+    const pool = getPool();
+    const scope = getReadTenantScope(req, 'tenant_id');
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
+    const section = String(req.query.section || 'ALL').toUpperCase(); // ALL | PAYMENTS | PURCHASES
+
+    const [vendors] = await pool.query(`SELECT * FROM vendors WHERE id = ? AND is_deleted = 0`, [vendorId]);
+    if (!vendors.length) return res.status(404).json({ message: 'Vendor not found.' });
+    const vendor = vendors[0];
+
+    const payWhere = ['vp.vendor_id = ?', 'vp.is_deleted = 0', getReadTenantScope(req, 'vp.tenant_id').clause];
+    const payParams = [vendorId, ...scope.params];
+    if (from) { payWhere.push('vp.payment_date >= ?'); payParams.push(from); }
+    if (to) { payWhere.push('vp.payment_date <= ?'); payParams.push(to); }
+
+    const poWhere = ['po.vendor_id = ?', 'po.is_deleted = 0', getReadTenantScope(req, 'po.tenant_id').clause];
+    const poParams = [vendorId, ...scope.params];
+    if (from) { poWhere.push('po.order_date >= ?'); poParams.push(from); }
+    if (to) { poWhere.push('po.order_date <= ?'); poParams.push(to); }
+
+    const [payments] = await pool.query(
+      `SELECT vp.*, COALESCE(u.business_name, 'Head Office') AS paid_by_label
+       FROM vendor_payments vp
+       LEFT JOIN users u ON u.id = vp.tenant_id
+       WHERE ${payWhere.join(' AND ')}
+       ORDER BY vp.payment_date DESC, vp.id DESC`,
+      payParams
+    );
+    const [purchases] = await pool.query(
+      `SELECT po.po_number, po.order_date, po.vehicle_number, po.total_amount, po.status, u.business_name AS tenant_name
+       FROM purchase_orders po
+       JOIN users u ON u.id = po.tenant_id
+       WHERE ${poWhere.join(' AND ')}
+       ORDER BY po.order_date DESC, po.id DESC`,
+      poParams
+    );
+
+    const rows = [];
+    if (section === 'ALL' || section === 'PURCHASES') {
+      purchases.forEach((p) => {
+        rows.push({
+          sort_date: String(p.order_date).slice(0, 10),
+          date_fmt: fmtDate(p.order_date),
+          kind: 'Purchase PO',
+          ref: p.po_number,
+          yard: p.tenant_name,
+          details: [p.vehicle_number ? `Veh: ${p.vehicle_number}` : null, p.status].filter(Boolean).join(' | '),
+          amount_in: p.status === 'RECEIVED' ? money(p.total_amount) : 'Cancelled',
+          amount_out: '-',
+          write_off: '-',
+        });
+      });
+    }
+    if (section === 'ALL' || section === 'PAYMENTS') {
+      payments.forEach((p) => {
+        rows.push({
+          sort_date: String(p.payment_date).slice(0, 10),
+          date_fmt: fmtDate(p.payment_date),
+          kind: 'Payout',
+          ref: p.reference_no || '-',
+          yard: p.paid_by_label,
+          details: [p.payment_mode, p.notes].filter(Boolean).join(' | '),
+          amount_in: '-',
+          amount_out: money(p.amount),
+          write_off: Number(p.write_off_amount) > 0 ? money(p.write_off_amount) : '-',
+        });
+      });
+    }
+    rows.sort((a, b) => b.sort_date.localeCompare(a.sort_date));
+
+    const totalPurchased = purchases.filter((p) => p.status === 'RECEIVED').reduce((s, p) => s + Number(p.total_amount), 0);
+    const totalPaid = payments.reduce((s, p) => s + Number(p.amount), 0);
+    const totalWriteOff = payments.reduce((s, p) => s + Number(p.write_off_amount || 0), 0);
+
+    const scopeLabel = await resolveScopeLabel(pool, scope);
+    const filters = [`Vendor: ${vendor.name}`, `Scope: ${scopeLabel}`, ...buildDateFilter(from, to)];
+    if (section !== 'ALL') filters.push(`Showing: ${section === 'PAYMENTS' ? 'Payouts Only' : 'Purchases Only'}`);
+
+    streamTabularReportPdf(res, {
+      filename: `vendor-ledger-${vendor.name}`,
+      title: `Vendor Ledger — ${vendor.name}`,
+      businessName: req.user.business_name,
+      subtitle: [vendor.contact_person, vendor.phone, scopeLabel].filter(Boolean).join('  •  '),
+      filterSummary: filters,
+      columns: [
+        { key: 'date_fmt', label: 'Date', weight: 1.0 },
+        { key: 'kind', label: 'Entry', weight: 1.0, align: 'center' },
+        { key: 'ref', label: 'PO / Ref #', weight: 1.3 },
+        { key: 'yard', label: 'Yard / Paid By', weight: 1.4 },
+        { key: 'details', label: 'Mode / Details', weight: 2.0 },
+        { key: 'amount_in', label: 'Purchased', weight: 1.2, align: 'right' },
+        { key: 'amount_out', label: 'Paid', weight: 1.2, align: 'right' },
+        { key: 'write_off', label: 'Write-off', weight: 1.0, align: 'right' },
+      ],
+      rows,
+      totals: [
+        { label: 'Total Purchased', value: money(totalPurchased) },
+        { label: 'Total Paid', value: money(totalPaid), color: '#15803D' },
+        { label: 'Total Write-off', value: money(totalWriteOff), color: '#0369A1' },
+        { label: 'Balance Due', value: money(totalPurchased - totalPaid - totalWriteOff), color: '#B91C1C' },
+      ],
+    });
+  })
+);
+
+// GET /api/reports/customers/:id/ledger/pdf
+router.get(
+  '/customers/:id/ledger/pdf',
+  asyncHandler(async (req, res) => {
+    const customerId = Number(req.params.id);
+    const pool = getPool();
+    const scope = getReadTenantScope(req, 'tenant_id');
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
+    const section = String(req.query.section || 'ALL').toUpperCase(); // ALL | PAYMENTS | SALES
+
+    const [customers] = await pool.query(`SELECT * FROM customers WHERE id = ? AND is_deleted = 0`, [customerId]);
+    if (!customers.length) return res.status(404).json({ message: 'Customer not found.' });
+    const customer = customers[0];
+
+    const sWhere = ['s.customer_id = ?', 's.is_deleted = 0', getReadTenantScope(req, 's.tenant_id').clause];
+    const sParams = [customerId, ...scope.params];
+    if (from) { sWhere.push('s.sale_date >= ?'); sParams.push(from); }
+    if (to) { sWhere.push('s.sale_date <= ?'); sParams.push(to); }
+
+    const cpWhere = ['cp.customer_id = ?', 'cp.is_deleted = 0', getReadTenantScope(req, 'cp.tenant_id').clause];
+    const cpParams = [customerId, ...scope.params];
+    if (from) { cpWhere.push('cp.payment_date >= ?'); cpParams.push(from); }
+    if (to) { cpWhere.push('cp.payment_date <= ?'); cpParams.push(to); }
+
+    const [sales] = await pool.query(
+      `SELECT s.invoice_number, s.sale_date, s.final_amount, s.paid_amount, s.balance_amount, s.payment_status, s.status, u.business_name AS tenant_name
+       FROM sales s
+       JOIN users u ON u.id = s.tenant_id
+       WHERE ${sWhere.join(' AND ')}
+       ORDER BY s.sale_date DESC, s.id DESC`,
+      sParams
+    );
+    const [payments] = await pool.query(
+      `SELECT cp.*, COALESCE(u.business_name, 'Head Office') AS received_by_label
+       FROM customer_payments cp
+       LEFT JOIN users u ON u.id = cp.tenant_id
+       WHERE ${cpWhere.join(' AND ')}
+       ORDER BY cp.payment_date DESC, cp.id DESC`,
+      cpParams
+    );
+
+    const rows = [];
+    if (section === 'ALL' || section === 'SALES') {
+      sales.forEach((s) => {
+        rows.push({
+          sort_date: String(s.sale_date).slice(0, 10),
+          date_fmt: fmtDate(s.sale_date),
+          kind: 'Sale Bill',
+          ref: s.invoice_number,
+          yard: s.tenant_name,
+          details: s.status === 'CANCELLED' ? 'Cancelled' : s.payment_status,
+          billed: s.status === 'COMPLETED' ? money(s.final_amount) : 'Cancelled',
+          paid: s.status === 'COMPLETED' ? money(s.paid_amount) : '-',
+          credit: s.status === 'COMPLETED' ? money(s.balance_amount) : '-',
+        });
+      });
+    }
+    if (section === 'ALL' || section === 'PAYMENTS') {
+      payments.forEach((p) => {
+        rows.push({
+          sort_date: String(p.payment_date).slice(0, 10),
+          date_fmt: fmtDate(p.payment_date),
+          kind: 'Settlement',
+          ref: p.reference_no || '-',
+          yard: p.received_by_label,
+          details: [p.payment_mode, p.notes].filter(Boolean).join(' | '),
+          billed: '-',
+          paid: money(p.amount),
+          credit: '-',
+        });
+      });
+    }
+    rows.sort((a, b) => b.sort_date.localeCompare(a.sort_date));
+
+    const activeSales = sales.filter((s) => s.status === 'COMPLETED');
+    const totalBilled = activeSales.reduce((s, x) => s + Number(x.final_amount), 0);
+    const totalUpfront = activeSales.reduce((s, x) => s + Number(x.paid_amount), 0);
+    const totalSettlement = payments.reduce((s, p) => s + Number(p.amount), 0);
+
+    const scopeLabel = await resolveScopeLabel(pool, scope);
+    const filters = [`Customer: ${customer.name}`, `Scope: ${scopeLabel}`, ...buildDateFilter(from, to)];
+    if (section !== 'ALL') filters.push(`Showing: ${section === 'PAYMENTS' ? 'Settlements Only' : 'Sales Bills Only'}`);
+
+    streamTabularReportPdf(res, {
+      filename: `customer-ledger-${customer.name}`,
+      title: `Customer Ledger — ${customer.name}`,
+      businessName: req.user.business_name,
+      subtitle: [customer.company_name, customer.phone, scopeLabel].filter(Boolean).join('  •  '),
+      filterSummary: filters,
+      columns: [
+        { key: 'date_fmt', label: 'Date', weight: 1.0 },
+        { key: 'kind', label: 'Entry', weight: 1.0, align: 'center' },
+        { key: 'ref', label: 'Invoice / Ref #', weight: 1.3 },
+        { key: 'yard', label: 'Yard / Received At', weight: 1.5 },
+        { key: 'details', label: 'Status / Notes', weight: 1.9 },
+        { key: 'billed', label: 'Billed', weight: 1.2, align: 'right' },
+        { key: 'paid', label: 'Paid', weight: 1.2, align: 'right' },
+        { key: 'credit', label: 'Bill Credit', weight: 1.1, align: 'right' },
+      ],
+      rows,
+      totals: [
+        { label: 'Total Billed', value: money(totalBilled) },
+        { label: 'Paid on Bills', value: money(totalUpfront) },
+        { label: 'Later Settlements', value: money(totalSettlement), color: '#15803D' },
+        { label: 'Credit Balance', value: money(totalBilled - totalUpfront - totalSettlement), color: '#B91C1C' },
+      ],
+    });
+  })
+);
+
+// GET /api/reports/vehicles/:id/ledger/pdf
+router.get(
+  '/vehicles/:id/ledger/pdf',
+  asyncHandler(async (req, res) => {
+    const vehicleId = Number(req.params.id);
+    const pool = getPool();
+    const scope = getReadTenantScope(req, 'tenant_id');
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
+    const section = String(req.query.section || 'ALL').toUpperCase(); // ALL | PAYMENTS | TRIPS
+
+    const [vehicles] = await pool.query(`SELECT * FROM transport_vehicles WHERE id = ? AND is_deleted = 0`, [vehicleId]);
+    if (!vehicles.length) return res.status(404).json({ message: 'Transport vehicle not found.' });
+    const vehicle = vehicles[0];
+
+    const tWhere = ['s.transport_vehicle_id = ?', 's.is_deleted = 0', getReadTenantScope(req, 's.tenant_id').clause];
+    const tParams = [vehicleId, ...scope.params];
+    if (from) { tWhere.push('s.sale_date >= ?'); tParams.push(from); }
+    if (to) { tWhere.push('s.sale_date <= ?'); tParams.push(to); }
+
+    const vpWhere = ['vp.vehicle_id = ?', 'vp.is_deleted = 0', getReadTenantScope(req, 'vp.tenant_id').clause];
+    const vpParams = [vehicleId, ...scope.params];
+    if (from) { vpWhere.push('vp.payment_date >= ?'); vpParams.push(from); }
+    if (to) { vpWhere.push('vp.payment_date <= ?'); vpParams.push(to); }
+
+    const [trips] = await pool.query(
+      `SELECT s.invoice_number, s.sale_date, s.customer_name, s.transport_cost, s.transport_paid_amount,
+              s.transport_payment_status, s.status, u.business_name AS tenant_name
+       FROM sales s
+       JOIN users u ON u.id = s.tenant_id
+       WHERE ${tWhere.join(' AND ')}
+       ORDER BY s.sale_date DESC, s.id DESC`,
+      tParams
+    );
+    const [payments] = await pool.query(
+      `SELECT vp.*, COALESCE(u.business_name, 'Head Office') AS paid_by_label
+       FROM vehicle_payments vp
+       LEFT JOIN users u ON u.id = vp.tenant_id
+       WHERE ${vpWhere.join(' AND ')}
+       ORDER BY vp.payment_date DESC, vp.id DESC`,
+      vpParams
+    );
+
+    const rows = [];
+    if (section === 'ALL' || section === 'TRIPS') {
+      trips.forEach((t) => {
+        rows.push({
+          sort_date: String(t.sale_date).slice(0, 10),
+          date_fmt: fmtDate(t.sale_date),
+          kind: 'Trip',
+          ref: t.invoice_number,
+          yard: t.tenant_name,
+          details: [t.customer_name, t.status === 'CANCELLED' ? 'Cancelled' : t.transport_payment_status].filter(Boolean).join(' | '),
+          freight: t.status === 'COMPLETED' ? money(t.transport_cost) : 'Cancelled',
+          paid: t.status === 'COMPLETED' ? money(t.transport_paid_amount) : '-',
+        });
+      });
+    }
+    if (section === 'ALL' || section === 'PAYMENTS') {
+      payments.forEach((p) => {
+        rows.push({
+          sort_date: String(p.payment_date).slice(0, 10),
+          date_fmt: fmtDate(p.payment_date),
+          kind: 'Payout',
+          ref: p.reference_no || '-',
+          yard: p.paid_by_label,
+          details: [p.payment_mode, p.notes].filter(Boolean).join(' | '),
+          freight: '-',
+          paid: money(p.amount),
+        });
+      });
+    }
+    rows.sort((a, b) => b.sort_date.localeCompare(a.sort_date));
+
+    const completedTrips = trips.filter((t) => t.status === 'COMPLETED');
+    const totalFreight = completedTrips.reduce((s, t) => s + Number(t.transport_cost), 0);
+    const totalUpfront = completedTrips.reduce((s, t) => s + Number(t.transport_paid_amount), 0);
+    const totalSettlements = payments.reduce((s, p) => s + Number(p.amount), 0);
+
+    const scopeLabel = await resolveScopeLabel(pool, scope);
+    const filters = [`Vehicle: ${vehicle.vehicle_number}`, `Scope: ${scopeLabel}`, ...buildDateFilter(from, to)];
+    if (section !== 'ALL') filters.push(`Showing: ${section === 'PAYMENTS' ? 'Payouts Only' : 'Trips Only'}`);
+
+    streamTabularReportPdf(res, {
+      filename: `vehicle-ledger-${vehicle.vehicle_number}`,
+      title: `Transport Vehicle Ledger — ${vehicle.vehicle_number}`,
+      businessName: req.user.business_name,
+      subtitle: [vehicle.vehicle_type, vehicle.driver_name, vehicle.driver_phone, scopeLabel].filter(Boolean).join('  •  '),
+      filterSummary: filters,
+      columns: [
+        { key: 'date_fmt', label: 'Date', weight: 1.0 },
+        { key: 'kind', label: 'Entry', weight: 0.9, align: 'center' },
+        { key: 'ref', label: 'Invoice / Ref #', weight: 1.3 },
+        { key: 'yard', label: 'Yard / Paid By', weight: 1.5 },
+        { key: 'details', label: 'Customer / Mode / Notes', weight: 2.3 },
+        { key: 'freight', label: 'Freight', weight: 1.2, align: 'right' },
+        { key: 'paid', label: 'Paid', weight: 1.2, align: 'right' },
+      ],
+      rows,
+      totals: [
+        { label: 'Total Freight', value: money(totalFreight) },
+        { label: 'Paid on Trip', value: money(totalUpfront) },
+        { label: 'Later Payouts', value: money(totalSettlements), color: '#15803D' },
+        { label: 'Balance Due', value: money(totalFreight - totalUpfront - totalSettlements), color: '#B91C1C' },
+      ],
+    });
+  })
+);
+
 module.exports = router;

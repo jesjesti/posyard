@@ -35,7 +35,12 @@ import DirectionsCarFilledRoundedIcon from '@mui/icons-material/DirectionsCarFil
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import SupervisorAccountRoundedIcon from '@mui/icons-material/SupervisorAccountRounded';
 import FoundationRoundedIcon from '@mui/icons-material/FoundationRounded';
+import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
+import DarkModeRoundedIcon from '@mui/icons-material/DarkModeRounded';
+import LightModeRoundedIcon from '@mui/icons-material/LightModeRounded';
+import { Tooltip } from '@mui/material';
 import { useAuth } from '../context/AuthContext';
+import { useThemeMode } from '../context/ThemeModeContext';
 import TenantsDialog from './TenantsDialog';
 
 const DRAWER_WIDTH = 256;
@@ -49,6 +54,7 @@ const NAV_ITEMS = [
   { label: 'Vendors', path: '/vendors', icon: <LocalShippingRoundedIcon /> },
   { label: 'Customers', path: '/customers', icon: <PeopleAltRoundedIcon /> },
   { label: 'Accounting', path: '/accounting', icon: <AccountBalanceWalletRoundedIcon /> },
+  { label: 'Settings', path: '/settings', icon: <SettingsRoundedIcon /> },
 ];
 
 export default function Layout() {
@@ -60,6 +66,7 @@ export default function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout, isSuperAdmin, yards, selectedTenantId, setSelectedTenantId } = useAuth();
+  const { isDark, toggleMode } = useThemeMode();
 
   const handleNav = (path) => {
     navigate(path);
@@ -186,8 +193,6 @@ export default function Layout() {
         sx={{
           width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
           ml: { md: `${DRAWER_WIDTH}px` },
-          borderBottom: '1px solid #E2E8F0',
-          bgcolor: '#FFFFFF',
         }}
       >
         <Toolbar sx={{ justifyContent: 'space-between', gap: 2 }}>
@@ -224,6 +229,22 @@ export default function Layout() {
                 </Select>
               </FormControl>
             )}
+
+            <Tooltip title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}>
+              <IconButton
+                onClick={toggleMode}
+                color="inherit"
+                sx={{
+                  border: 1,
+                  borderColor: 'divider',
+                  borderRadius: 2.5,
+                  width: 40,
+                  height: 40,
+                }}
+              >
+                {isDark ? <LightModeRoundedIcon sx={{ color: '#FBBF24' }} /> : <DarkModeRoundedIcon />}
+              </IconButton>
+            </Tooltip>
 
             <Button
               variant="outlined"

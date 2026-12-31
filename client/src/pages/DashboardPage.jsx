@@ -125,7 +125,7 @@ export default function DashboardPage() {
                 value={formatCurrency(data.kpis.salesTodayAmount)}
                 helper={`${data.kpis.salesTodayCount} bill(s) today`}
                 icon={<TrendingUpRoundedIcon />}
-                accent={{ bg: '#DCFCE7', fg: '#15803D' }}
+                accent={{ bg: 'success.light', fg: 'success.main' }}
               />
             </Grid>
             <Grid item xs={12} sm={6} lg={3}>
@@ -134,7 +134,7 @@ export default function DashboardPage() {
                 value={formatCurrency(data.kpis.customerReceivable)}
                 helper="Pending to collect"
                 icon={<PeopleAltRoundedIcon />}
-                accent={{ bg: '#FEF3C7', fg: '#B45309' }}
+                accent={{ bg: 'warning.light', fg: 'warning.main' }}
               />
             </Grid>
             <Grid item xs={12} sm={6} lg={3}>
@@ -143,7 +143,7 @@ export default function DashboardPage() {
                 value={formatCurrency(data.kpis.vendorPayable)}
                 helper="After payouts & write-offs"
                 icon={<LocalShippingRoundedIcon />}
-                accent={{ bg: '#FEE2E2', fg: '#B91C1C' }}
+                accent={{ bg: 'error.light', fg: 'error.main' }}
               />
             </Grid>
             <Grid item xs={12} sm={6} lg={3}>
@@ -152,7 +152,7 @@ export default function DashboardPage() {
                 value={formatCurrency(data.kpis.transportPayable)}
                 helper="Pending freight payouts"
                 icon={<DirectionsCarFilledRoundedIcon />}
-                accent={{ bg: '#E0F2FE', fg: '#0369A1' }}
+                accent={{ bg: (theme) => (theme.palette.mode === 'dark' ? 'rgba(56, 189, 248, 0.16)' : '#E0F2FE'), fg: 'info.main' }}
               />
             </Grid>
           </Grid>

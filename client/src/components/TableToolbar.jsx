@@ -25,8 +25,9 @@ export default function TableToolbar({
       sx={{
         px: 2.5,
         py: 2,
-        borderBottom: '1px solid #E2E8F0',
-        bgcolor: '#FAFBFD',
+        borderBottom: 1,
+        borderColor: 'divider',
+        bgcolor: 'background.toolbar',
         display: 'flex',
         flexDirection: 'column',
         gap: 1.5,
@@ -56,7 +57,7 @@ export default function TableToolbar({
             },
             '& .MuiInputBase-root': {
               height: 40,
-              bgcolor: '#FFFFFF',
+              bgcolor: 'background.paper',
             },
           }}
         >
@@ -123,7 +124,7 @@ export default function TableToolbar({
                 px: 1.25,
                 py: 0.5,
                 borderRadius: 1.5,
-                bgcolor: '#EEF2F6',
+                bgcolor: 'background.badge',
               }}
             >
               {countLabel}
@@ -136,7 +137,7 @@ export default function TableToolbar({
               color="primary"
               startIcon={<PrintRoundedIcon />}
               onClick={onPrint}
-              sx={{ height: 40, whiteSpace: 'nowrap', bgcolor: '#FFFFFF' }}
+              sx={{ height: 40, whiteSpace: 'nowrap', bgcolor: 'background.paper' }}
             >
               {printLabel}
             </Button>

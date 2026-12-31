@@ -11,6 +11,7 @@ import PurchasesPage from './pages/PurchasesPage';
 import SalesPage from './pages/SalesPage';
 import AccountingPage from './pages/AccountingPage';
 import VehiclesPage from './pages/VehiclesPage';
+import SettingsPage from './pages/SettingsPage';
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
@@ -50,6 +51,7 @@ export default function App() {
         <Route path="vendors" element={<VendorsPage />} />
         <Route path="customers" element={<CustomersPage />} />
         <Route path="accounting" element={<AccountingPage />} />
+        <Route path="settings" element={<SettingsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

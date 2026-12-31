@@ -32,6 +32,7 @@ import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded';
 import PaymentsRoundedIcon from '@mui/icons-material/PaymentsRounded';
 import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
+import PrintRoundedIcon from '@mui/icons-material/PrintRounded';
 import api, { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -79,6 +80,7 @@ export default function VehiclesPage() {
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, vehicle: null, loading: false });
   const [deletePayConfirm, setDeletePayConfirm] = useState({ open: false, payment: null, loading: false });
   const [printOpen, setPrintOpen] = useState(false);
+  const [ledgerPrintOpen, setLedgerPrintOpen] = useState(false);
 
   const loadVehicles = useCallback(async () => {
     setLoading(true);
@@ -537,14 +539,23 @@ export default function VehiclesPage() {
             </Typography>
           </Box>
           {ledgerModal.data?.vehicle && (
-            <Button
-              variant="contained"
-              color="success"
-              startIcon={<PaymentsRoundedIcon />}
-              onClick={() => openPay({ ...ledgerModal.data.vehicle, balance_due: ledgerModal.data.summary.balance_due })}
-            >
-              Add Payout
-            </Button>
+            <Stack direction="row" spacing={1}>
+              <Button
+                variant="outlined"
+                startIcon={<PrintRoundedIcon />}
+                onClick={() => setLedgerPrintOpen(true)}
+              >
+                Print PDF
+              </Button>
+              <Button
+                variant="contained"
+                color="success"
+                startIcon={<PaymentsRoundedIcon />}
+                onClick={() => openPay({ ...ledgerModal.data.vehicle, balance_due: ledgerModal.data.summary.balance_due })}
+              >
+                Add Payout
+              </Button>
+            </Stack>
           )}
         </DialogTitle>
         <DialogContent dividers>
@@ -727,6 +738,29 @@ export default function VehiclesPage() {
           },
         ]}
       />
+      {ledgerModal.data?.vehicle && (
+        <PrintReportDialog
+          open={ledgerPrintOpen}
+          onClose={() => setLedgerPrintOpen(false)}
+          title={`Print Ledger — ${ledgerModal.data.vehicle.vehicle_number}`}
+          endpoint={`/api/reports/vehicles/${ledgerModal.data.vehicle.id}/ledger/pdf`}
+          showDateRange
+          initialFilters={{ section: 'ALL' }}
+          fields={[
+            {
+              name: 'section',
+              label: 'Include Entries',
+              type: 'select',
+              fullWidth: true,
+              options: [
+                { value: 'ALL', label: 'Both Trips & Payouts' },
+                { value: 'PAYMENTS', label: 'Payouts Only' },
+                { value: 'TRIPS', label: 'Delivery Trips Only' },
+              ],
+            },
+          ]}
+        />
+      )}
     </Box>
   );
 }

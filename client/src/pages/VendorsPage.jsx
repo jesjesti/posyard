@@ -32,6 +32,7 @@ import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded';
 import PaymentsRoundedIcon from '@mui/icons-material/PaymentsRounded';
 import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
+import PrintRoundedIcon from '@mui/icons-material/PrintRounded';
 import api, { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -81,6 +82,7 @@ export default function VendorsPage() {
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, vendor: null, loading: false });
   const [deletePayConfirm, setDeletePayConfirm] = useState({ open: false, payment: null, loading: false });
   const [printOpen, setPrintOpen] = useState(false);
+  const [ledgerPrintOpen, setLedgerPrintOpen] = useState(false);
 
   const loadVendors = useCallback(async () => {
     setLoading(true);
@@ -502,7 +504,7 @@ export default function VendorsPage() {
                 onChange={(e) => setPayForm({ ...payForm, write_off_amount: e.target.value })}
                 helperText="Discount waived by vendor (reduces balance without paying cash)"
               />
-              <Paper variant="outlined" sx={{ p: 1.25, bgcolor: '#F8FAFC' }}>
+              <Paper variant="outlined" sx={{ p: 1.25, bgcolor: 'background.subtle' }}>
                 <Typography variant="caption" color="text.secondary">
                   Total Settled (Paid + Write-off):
                 </Typography>
@@ -558,14 +560,23 @@ export default function VendorsPage() {
             </Typography>
           </Box>
           {ledgerModal.data?.vendor && (
-            <Button
-              variant="contained"
-              color="success"
-              startIcon={<PaymentsRoundedIcon />}
-              onClick={() => openPayment({ ...ledgerModal.data.vendor, balance_due: ledgerModal.data.summary.balance_due })}
-            >
-              Add Payment
-            </Button>
+            <Stack direction="row" spacing={1}>
+              <Button
+                variant="outlined"
+                startIcon={<PrintRoundedIcon />}
+                onClick={() => setLedgerPrintOpen(true)}
+              >
+                Print PDF
+              </Button>
+              <Button
+                variant="contained"
+                color="success"
+                startIcon={<PaymentsRoundedIcon />}
+                onClick={() => openPayment({ ...ledgerModal.data.vendor, balance_due: ledgerModal.data.summary.balance_due })}
+              >
+                Add Payment
+              </Button>
+            </Stack>
           )}
         </DialogTitle>
         <DialogContent dividers>
@@ -746,6 +757,29 @@ export default function VendorsPage() {
           },
         ]}
       />
+      {ledgerModal.data?.vendor && (
+        <PrintReportDialog
+          open={ledgerPrintOpen}
+          onClose={() => setLedgerPrintOpen(false)}
+          title={`Print Ledger — ${ledgerModal.data.vendor.name}`}
+          endpoint={`/api/reports/vendors/${ledgerModal.data.vendor.id}/ledger/pdf`}
+          showDateRange
+          initialFilters={{ section: 'ALL' }}
+          fields={[
+            {
+              name: 'section',
+              label: 'Include Entries',
+              type: 'select',
+              fullWidth: true,
+              options: [
+                { value: 'ALL', label: 'Both Purchases & Payouts' },
+                { value: 'PAYMENTS', label: 'Payouts Only' },
+                { value: 'PURCHASES', label: 'Purchase Orders Only' },
+              ],
+            },
+          ]}
+        />
+      )}
     </Box>
   );
 }

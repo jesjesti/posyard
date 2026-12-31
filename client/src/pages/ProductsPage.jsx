@@ -289,7 +289,7 @@ export default function ProductsPage() {
             <FormControlLabel
               control={<Switch size="small" checked={lowStockOnly} onChange={(e) => setLowStockOnly(e.target.checked)} />}
               label={<Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>Low stock only</Typography>}
-              sx={{ m: 0, px: 1.5, height: 40, borderRadius: 2.5, border: '1px solid #E2E8F0', bgcolor: '#FFFFFF' }}
+              sx={{ m: 0, px: 1.5, height: 40, borderRadius: 2.5, border: 1, borderColor: 'divider', bgcolor: 'background.paper' }}
             />
           }
         />
@@ -623,7 +623,7 @@ export default function ProductsPage() {
                 }}
                 required
               />
-              <Paper variant="outlined" sx={{ p: 1.5, bgcolor: '#F8FAFC' }}>
+              <Paper variant="outlined" sx={{ p: 1.5, bgcolor: 'background.subtle' }}>
                 <Typography variant="caption" color="text.secondary">
                   Profit per {marginModal.product?.unit}:
                 </Typography>
