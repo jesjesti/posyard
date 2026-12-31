@@ -15,6 +15,8 @@ router.get(
     const pool = getPool();
     const scope = getReadTenantScope(req, 'tenant_id');
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
 
     const where = ['tv.is_deleted = 0'];
     const params = [];
@@ -25,11 +27,21 @@ router.get(
       params.push(like, like, like, like);
     }
 
-    const salesWhere = scope.isAllTenants
-      ? 'is_deleted = 0 AND status = "COMPLETED" AND transport_vehicle_id IS NOT NULL'
-      : 'is_deleted = 0 AND status = "COMPLETED" AND transport_vehicle_id IS NOT NULL AND tenant_id = ?';
-    const vpWhere = scope.isAllTenants ? 'is_deleted = 0' : 'is_deleted = 0 AND tenant_id = ?';
-    const subParams = scope.isAllTenants ? [] : [scope.tenantId, scope.tenantId];
+    const salesWhereParts = ['is_deleted = 0', 'status = "COMPLETED"', 'transport_vehicle_id IS NOT NULL'];
+    const salesParams = [];
+    if (!scope.isAllTenants) { salesWhereParts.push('tenant_id = ?'); salesParams.push(scope.tenantId); }
+    if (from) { salesWhereParts.push('sale_date >= ?'); salesParams.push(from); }
+    if (to) { salesWhereParts.push('sale_date <= ?'); salesParams.push(to); }
+
+    const vpWhereParts = ['is_deleted = 0'];
+    const vpParams = [];
+    if (!scope.isAllTenants) { vpWhereParts.push('tenant_id = ?'); vpParams.push(scope.tenantId); }
+    if (from) { vpWhereParts.push('payment_date >= ?'); vpParams.push(from); }
+    if (to) { vpWhereParts.push('payment_date <= ?'); vpParams.push(to); }
+
+    const salesWhere = salesWhereParts.join(' AND ');
+    const vpWhere = vpWhereParts.join(' AND ');
+    const subParams = [...salesParams, ...vpParams];
 
     const [rows] = await pool.query(
       `SELECT

@@ -39,6 +39,7 @@ import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDate, PAYMENT_MODE_LABELS, PAYMENT_MODES, todayInput, VEHICLE_TYPES } from '../utils/format';
 import PageHeader from '../components/PageHeader';
 import TableToolbar from '../components/TableToolbar';
+import DateRangeFields from '../components/DateRangeFields';
 import PrintReportDialog from '../components/PrintReportDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
@@ -67,6 +68,8 @@ export default function VehiclesPage() {
 
   const [vehicles, setVehicles] = useState([]);
   const [search, setSearch] = useState('');
+  const [fromDate, setFromDate] = useState(todayInput());
+  const [toDate, setToDate] = useState(todayInput());
   const [loading, setLoading] = useState(true);
 
   const [modal, setModal] = useState({ open: false, editing: null });
@@ -85,14 +88,21 @@ export default function VehiclesPage() {
   const loadVehicles = useCallback(async () => {
     setLoading(true);
     try {
-      const { data } = await api.get('/vehicles', { params: { ...tenantParams, search: search || undefined } });
+      const { data } = await api.get('/vehicles', {
+        params: {
+          ...tenantParams,
+          search: search || undefined,
+          from: fromDate || undefined,
+          to: toDate || undefined,
+        },
+      });
       setVehicles(data.vehicles || []);
     } catch (err) {
       showError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [selectedTenantId, search]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedTenantId, search, fromDate, toDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const timer = setTimeout(loadVehicles, 200);
@@ -272,9 +282,24 @@ export default function VehiclesPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search vehicle #, driver name, phone, or owner..."
-          onClearFilters={() => setSearch('')}
+          hasActiveFilters={Boolean(fromDate !== todayInput() || toDate !== todayInput())}
+          onClearFilters={() => {
+            setSearch('');
+            setFromDate(todayInput());
+            setToDate(todayInput());
+          }}
           onPrint={() => setPrintOpen(true)}
           countLabel={`${vehicles.length} vehicle(s)`}
+          filters={
+            <DateRangeFields
+              from={fromDate}
+              to={toDate}
+              onChange={(f, t) => {
+                setFromDate(f);
+                setToDate(t);
+              }}
+            />
+          }
         />
         <TableContainer>
           <Table>

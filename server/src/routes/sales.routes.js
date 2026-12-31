@@ -27,6 +27,8 @@ router.get(
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const paymentStatus = typeof req.query.paymentStatus === 'string' ? req.query.paymentStatus.trim().toUpperCase() : '';
     const customerId = req.query.customerId ? Number(req.query.customerId) : null;
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
 
     const where = [scope.clause, 's.is_deleted = 0'];
     const params = [...scope.params];
@@ -43,6 +45,14 @@ router.get(
     if (customerId && Number.isInteger(customerId)) {
       where.push(`s.customer_id = ?`);
       params.push(customerId);
+    }
+    if (from) {
+      where.push(`s.sale_date >= ?`);
+      params.push(from);
+    }
+    if (to) {
+      where.push(`s.sale_date <= ?`);
+      params.push(to);
     }
 
     const [sales] = await pool.query(

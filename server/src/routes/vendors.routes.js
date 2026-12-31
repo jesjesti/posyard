@@ -22,6 +22,8 @@ router.get(
     const pool = getPool();
     const scope = getReadTenantScope(req, 'tenant_id');
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
 
     const where = ['v.is_deleted = 0'];
     const params = [];
@@ -32,9 +34,21 @@ router.get(
       params.push(like, like, like, like);
     }
 
-    const poWhere = scope.isAllTenants ? 'is_deleted = 0 AND status = "RECEIVED"' : 'is_deleted = 0 AND status = "RECEIVED" AND tenant_id = ?';
-    const vpWhere = scope.isAllTenants ? 'is_deleted = 0' : 'is_deleted = 0 AND tenant_id = ?';
-    const subParams = scope.isAllTenants ? [] : [scope.tenantId, scope.tenantId];
+    const poWhereParts = ['is_deleted = 0', 'status = "RECEIVED"'];
+    const poParams = [];
+    if (!scope.isAllTenants) { poWhereParts.push('tenant_id = ?'); poParams.push(scope.tenantId); }
+    if (from) { poWhereParts.push('order_date >= ?'); poParams.push(from); }
+    if (to) { poWhereParts.push('order_date <= ?'); poParams.push(to); }
+
+    const vpWhereParts = ['is_deleted = 0'];
+    const vpParams = [];
+    if (!scope.isAllTenants) { vpWhereParts.push('tenant_id = ?'); vpParams.push(scope.tenantId); }
+    if (from) { vpWhereParts.push('payment_date >= ?'); vpParams.push(from); }
+    if (to) { vpWhereParts.push('payment_date <= ?'); vpParams.push(to); }
+
+    const poWhere = poWhereParts.join(' AND ');
+    const vpWhere = vpWhereParts.join(' AND ');
+    const subParams = [...poParams, ...vpParams];
 
     const [rows] = await pool.query(
       `SELECT

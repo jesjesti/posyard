@@ -16,6 +16,8 @@ router.get(
     const scope = getReadTenantScope(req, 'po.tenant_id');
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const vendorId = req.query.vendorId ? Number(req.query.vendorId) : null;
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
 
     const where = [scope.clause, 'po.is_deleted = 0'];
     const params = [...scope.params];
@@ -28,6 +30,14 @@ router.get(
     if (vendorId && Number.isInteger(vendorId)) {
       where.push(`po.vendor_id = ?`);
       params.push(vendorId);
+    }
+    if (from) {
+      where.push(`po.order_date >= ?`);
+      params.push(from);
+    }
+    if (to) {
+      where.push(`po.order_date <= ?`);
+      params.push(to);
     }
 
     const [orders] = await pool.query(

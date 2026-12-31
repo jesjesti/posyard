@@ -49,6 +49,7 @@ import {
 } from '../utils/format';
 import PageHeader from '../components/PageHeader';
 import TableToolbar from '../components/TableToolbar';
+import DateRangeFields from '../components/DateRangeFields';
 import PrintReportDialog from '../components/PrintReportDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
@@ -65,6 +66,8 @@ export default function SalesPage() {
   const [vehicles, setVehicles] = useState([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [fromDate, setFromDate] = useState(todayInput());
+  const [toDate, setToDate] = useState(todayInput());
   const [loading, setLoading] = useState(true);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -105,6 +108,8 @@ export default function SalesPage() {
             ...tenantParams,
             search: search || undefined,
             paymentStatus: statusFilter || undefined,
+            from: fromDate || undefined,
+            to: toDate || undefined,
           },
         }),
         api.get('/products', { params: tenantParams }),
@@ -120,7 +125,7 @@ export default function SalesPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedTenantId, search, statusFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedTenantId, search, statusFilter, fromDate, toDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const timer = setTimeout(loadAll, 200);
@@ -332,28 +337,40 @@ export default function SalesPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search invoice #, customer, phone, or vehicle..."
-          hasActiveFilters={Boolean(statusFilter)}
+          hasActiveFilters={Boolean(statusFilter || fromDate !== todayInput() || toDate !== todayInput())}
           onClearFilters={() => {
             setSearch('');
             setStatusFilter('');
+            setFromDate(todayInput());
+            setToDate(todayInput());
           }}
           onPrint={() => setPrintOpen(true)}
           countLabel={`${sales.length} bill(s)`}
           filters={
-            <TextField
-              select
-              fullWidth={false}
-              size="small"
-              label="Payment Status"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              sx={{ width: { xs: '100% !important', sm: '170px !important' } }}
-            >
-              <MenuItem value="">All</MenuItem>
-              <MenuItem value="PAID">Paid</MenuItem>
-              <MenuItem value="PARTIAL">Partial</MenuItem>
-              <MenuItem value="CREDIT">Credit</MenuItem>
-            </TextField>
+            <>
+              <DateRangeFields
+                from={fromDate}
+                to={toDate}
+                onChange={(f, t) => {
+                  setFromDate(f);
+                  setToDate(t);
+                }}
+              />
+              <TextField
+                select
+                fullWidth={false}
+                size="small"
+                label="Payment Status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                sx={{ width: { xs: '100% !important', sm: '155px !important' } }}
+              >
+                <MenuItem value="">All</MenuItem>
+                <MenuItem value="PAID">Paid</MenuItem>
+                <MenuItem value="PARTIAL">Partial</MenuItem>
+                <MenuItem value="CREDIT">Credit</MenuItem>
+              </TextField>
+            </>
           }
         />
         <TableContainer>
@@ -1067,6 +1084,8 @@ export default function SalesPage() {
         showDateRange
         initialFilters={{
           search,
+          from: fromDate,
+          to: toDate,
           customerId: '',
           productId: '',
           vehicleId: '',

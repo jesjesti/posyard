@@ -37,6 +37,7 @@ import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDate, formatQty, todayInput } from '../utils/format';
 import PageHeader from '../components/PageHeader';
 import TableToolbar from '../components/TableToolbar';
+import DateRangeFields from '../components/DateRangeFields';
 import PrintReportDialog from '../components/PrintReportDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
@@ -52,6 +53,8 @@ export default function PurchasesPage() {
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState('');
   const [vendorFilter, setVendorFilter] = useState('');
+  const [fromDate, setFromDate] = useState(todayInput());
+  const [toDate, setToDate] = useState(todayInput());
   const [loading, setLoading] = useState(true);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -83,6 +86,8 @@ export default function PurchasesPage() {
             ...tenantParams,
             search: search || undefined,
             vendorId: vendorFilter || undefined,
+            from: fromDate || undefined,
+            to: toDate || undefined,
           },
         }),
         api.get('/vendors', { params: tenantParams }),
@@ -96,7 +101,7 @@ export default function PurchasesPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedTenantId, search, vendorFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedTenantId, search, vendorFilter, fromDate, toDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const timer = setTimeout(loadAll, 200);
@@ -231,30 +236,42 @@ export default function PurchasesPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search PO #, vendor, vehicle #, or driver..."
-          hasActiveFilters={Boolean(vendorFilter)}
+          hasActiveFilters={Boolean(vendorFilter || fromDate !== todayInput() || toDate !== todayInput())}
           onClearFilters={() => {
             setSearch('');
             setVendorFilter('');
+            setFromDate(todayInput());
+            setToDate(todayInput());
           }}
           onPrint={() => setPrintOpen(true)}
           countLabel={`${purchases.length} order(s)`}
           filters={
-            <TextField
-              select
-              fullWidth={false}
-              size="small"
-              label="Vendor"
-              value={vendorFilter}
-              onChange={(e) => setVendorFilter(e.target.value)}
-              sx={{ width: { xs: '100% !important', sm: '200px !important' } }}
-            >
-              <MenuItem value="">All Vendors</MenuItem>
-              {vendors.map((v) => (
-                <MenuItem key={v.id} value={String(v.id)}>
-                  {v.name}
-                </MenuItem>
-              ))}
-            </TextField>
+            <>
+              <DateRangeFields
+                from={fromDate}
+                to={toDate}
+                onChange={(f, t) => {
+                  setFromDate(f);
+                  setToDate(t);
+                }}
+              />
+              <TextField
+                select
+                fullWidth={false}
+                size="small"
+                label="Vendor"
+                value={vendorFilter}
+                onChange={(e) => setVendorFilter(e.target.value)}
+                sx={{ width: { xs: '100% !important', sm: '185px !important' } }}
+              >
+                <MenuItem value="">All Vendors</MenuItem>
+                {vendors.map((v) => (
+                  <MenuItem key={v.id} value={String(v.id)}>
+                    {v.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </>
           }
         />
         <TableContainer>
@@ -673,7 +690,7 @@ export default function PurchasesPage() {
         title="Print Purchase Orders Report"
         endpoint="/api/reports/purchases/pdf"
         showDateRange
-        initialFilters={{ search, vendorId: vendorFilter, productId: '', status: '' }}
+        initialFilters={{ search, from: fromDate, to: toDate, vendorId: vendorFilter, productId: '', status: '' }}
         fields={[
           {
             name: 'vendorId',

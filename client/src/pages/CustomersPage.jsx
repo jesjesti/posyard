@@ -46,6 +46,7 @@ import {
 } from '../utils/format';
 import PageHeader from '../components/PageHeader';
 import TableToolbar from '../components/TableToolbar';
+import DateRangeFields from '../components/DateRangeFields';
 import PrintReportDialog from '../components/PrintReportDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
@@ -77,6 +78,8 @@ export default function CustomersPage() {
   const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
+  const [fromDate, setFromDate] = useState(todayInput());
+  const [toDate, setToDate] = useState(todayInput());
   const [loading, setLoading] = useState(true);
 
   const [modal, setModal] = useState({ open: false, editing: null });
@@ -100,6 +103,8 @@ export default function CustomersPage() {
           ...tenantParams,
           search: search || undefined,
           type: typeFilter || undefined,
+          from: fromDate || undefined,
+          to: toDate || undefined,
         },
       });
       setCustomers(data.customers || []);
@@ -108,7 +113,7 @@ export default function CustomersPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedTenantId, search, typeFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedTenantId, search, typeFilter, fromDate, toDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const timer = setTimeout(loadCustomers, 200);
@@ -282,28 +287,40 @@ export default function CustomersPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search customer, company, phone, or vehicle..."
-          hasActiveFilters={Boolean(typeFilter)}
+          hasActiveFilters={Boolean(typeFilter || fromDate !== todayInput() || toDate !== todayInput())}
           onClearFilters={() => {
             setSearch('');
             setTypeFilter('');
+            setFromDate(todayInput());
+            setToDate(todayInput());
           }}
           onPrint={() => setPrintOpen(true)}
           countLabel={`${customers.length} customer(s)`}
           filters={
-            <TextField
-              select
-              fullWidth={false}
-              size="small"
-              label="Customer Type"
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              sx={{ width: { xs: '100% !important', sm: '175px !important' } }}
-            >
-              <MenuItem value="">All Types</MenuItem>
-              <MenuItem value="WALK_IN">Walk-in</MenuItem>
-              <MenuItem value="REGISTERED">Registered</MenuItem>
-              <MenuItem value="DRIVER">Driver</MenuItem>
-            </TextField>
+            <>
+              <DateRangeFields
+                from={fromDate}
+                to={toDate}
+                onChange={(f, t) => {
+                  setFromDate(f);
+                  setToDate(t);
+                }}
+              />
+              <TextField
+                select
+                fullWidth={false}
+                size="small"
+                label="Customer Type"
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                sx={{ width: { xs: '100% !important', sm: '155px !important' } }}
+              >
+                <MenuItem value="">All Types</MenuItem>
+                <MenuItem value="WALK_IN">Walk-in</MenuItem>
+                <MenuItem value="REGISTERED">Registered</MenuItem>
+                <MenuItem value="DRIVER">Driver</MenuItem>
+              </TextField>
+            </>
           }
         />
         <TableContainer>

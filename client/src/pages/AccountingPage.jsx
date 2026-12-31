@@ -37,6 +37,7 @@ import {
 } from '../utils/format';
 import PageHeader from '../components/PageHeader';
 import TableToolbar from '../components/TableToolbar';
+import DateRangeFields from '../components/DateRangeFields';
 import PrintReportDialog from '../components/PrintReportDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
@@ -63,8 +64,8 @@ export default function AccountingPage() {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [fromDate, setFromDate] = useState(todayInput());
+  const [toDate, setToDate] = useState(todayInput());
   const [loading, setLoading] = useState(true);
 
   const [modal, setModal] = useState({ open: false, editing: null });
@@ -206,18 +207,26 @@ export default function AccountingPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search description, category, or person..."
-          hasActiveFilters={Boolean(typeFilter || categoryFilter || fromDate || toDate)}
+          hasActiveFilters={Boolean(typeFilter || categoryFilter || fromDate !== todayInput() || toDate !== todayInput())}
           onClearFilters={() => {
             setSearch('');
             setTypeFilter('');
             setCategoryFilter('');
-            setFromDate('');
-            setToDate('');
+            setFromDate(todayInput());
+            setToDate(todayInput());
           }}
           onPrint={() => setPrintOpen(true)}
           countLabel={`${entries.length} entry(ies)`}
           filters={
             <>
+              <DateRangeFields
+                from={fromDate}
+                to={toDate}
+                onChange={(f, t) => {
+                  setFromDate(f);
+                  setToDate(t);
+                }}
+              />
               <TextField
                 select
                 fullWidth={false}
@@ -225,7 +234,7 @@ export default function AccountingPage() {
                 label="Type"
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
-                sx={{ width: { xs: '100% !important', sm: '140px !important' } }}
+                sx={{ width: { xs: '100% !important', sm: '130px !important' } }}
               >
                 <MenuItem value="">All</MenuItem>
                 <MenuItem value="DEBIT">Debit (Out)</MenuItem>
@@ -238,7 +247,7 @@ export default function AccountingPage() {
                 label="Category"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                sx={{ width: { xs: '100% !important', sm: '170px !important' } }}
+                sx={{ width: { xs: '100% !important', sm: '160px !important' } }}
               >
                 <MenuItem value="">All Categories</MenuItem>
                 {ACCOUNTING_CATEGORIES.map((c) => (
@@ -247,26 +256,6 @@ export default function AccountingPage() {
                   </MenuItem>
                 ))}
               </TextField>
-              <TextField
-                fullWidth={false}
-                label="From"
-                type="date"
-                size="small"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-                InputLabelProps={{ shrink: true }}
-                sx={{ width: { xs: '100% !important', sm: '155px !important' } }}
-              />
-              <TextField
-                fullWidth={false}
-                label="To"
-                type="date"
-                size="small"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-                InputLabelProps={{ shrink: true }}
-                sx={{ width: { xs: '100% !important', sm: '155px !important' } }}
-              />
             </>
           }
         />

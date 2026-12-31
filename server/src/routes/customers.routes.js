@@ -24,6 +24,8 @@ router.get(
     const scope = getReadTenantScope(req, 'tenant_id');
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const customerType = typeof req.query.type === 'string' ? req.query.type.trim().toUpperCase() : '';
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
 
     const where = ['c.is_deleted = 0'];
     const params = [];
@@ -38,11 +40,21 @@ router.get(
       params.push(customerType);
     }
 
-    const salesWhere = scope.isAllTenants
-      ? 'is_deleted = 0 AND status = "COMPLETED" AND customer_id IS NOT NULL'
-      : 'is_deleted = 0 AND status = "COMPLETED" AND customer_id IS NOT NULL AND tenant_id = ?';
-    const cpWhere = scope.isAllTenants ? 'is_deleted = 0' : 'is_deleted = 0 AND tenant_id = ?';
-    const subParams = scope.isAllTenants ? [] : [scope.tenantId, scope.tenantId];
+    const salesWhereParts = ['is_deleted = 0', 'status = "COMPLETED"', 'customer_id IS NOT NULL'];
+    const salesParams = [];
+    if (!scope.isAllTenants) { salesWhereParts.push('tenant_id = ?'); salesParams.push(scope.tenantId); }
+    if (from) { salesWhereParts.push('sale_date >= ?'); salesParams.push(from); }
+    if (to) { salesWhereParts.push('sale_date <= ?'); salesParams.push(to); }
+
+    const cpWhereParts = ['is_deleted = 0'];
+    const cpParams = [];
+    if (!scope.isAllTenants) { cpWhereParts.push('tenant_id = ?'); cpParams.push(scope.tenantId); }
+    if (from) { cpWhereParts.push('payment_date >= ?'); cpParams.push(from); }
+    if (to) { cpWhereParts.push('payment_date <= ?'); cpParams.push(to); }
+
+    const salesWhere = salesWhereParts.join(' AND ');
+    const cpWhere = cpWhereParts.join(' AND ');
+    const subParams = [...salesParams, ...cpParams];
 
     const [rows] = await pool.query(
       `SELECT
