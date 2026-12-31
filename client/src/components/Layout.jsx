@@ -31,6 +31,7 @@ import PeopleAltRoundedIcon from '@mui/icons-material/PeopleAltRounded';
 import ReceiptLongRoundedIcon from '@mui/icons-material/ReceiptLongRounded';
 import PointOfSaleRoundedIcon from '@mui/icons-material/PointOfSaleRounded';
 import AccountBalanceWalletRoundedIcon from '@mui/icons-material/AccountBalanceWalletRounded';
+import AssessmentRoundedIcon from '@mui/icons-material/AssessmentRounded';
 import DirectionsCarFilledRoundedIcon from '@mui/icons-material/DirectionsCarFilledRounded';
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import SupervisorAccountRoundedIcon from '@mui/icons-material/SupervisorAccountRounded';
@@ -54,6 +55,7 @@ const NAV_ITEMS = [
   { label: 'Vendors', path: '/vendors', icon: <LocalShippingRoundedIcon /> },
   { label: 'Customers', path: '/customers', icon: <PeopleAltRoundedIcon /> },
   { label: 'Accounting', path: '/accounting', icon: <AccountBalanceWalletRoundedIcon /> },
+  { label: 'Reports', path: '/reports', icon: <AssessmentRoundedIcon /> },
   { label: 'Settings', path: '/settings', icon: <SettingsRoundedIcon /> },
 ];
 
