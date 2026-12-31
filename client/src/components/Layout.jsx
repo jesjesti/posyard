@@ -39,6 +39,7 @@ import FoundationRoundedIcon from '@mui/icons-material/FoundationRounded';
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
 import DarkModeRoundedIcon from '@mui/icons-material/DarkModeRounded';
 import LightModeRoundedIcon from '@mui/icons-material/LightModeRounded';
+import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded';
 import { Tooltip } from '@mui/material';
 import { useAuth } from '../context/AuthContext';
 import { useThemeMode } from '../context/ThemeModeContext';
@@ -226,7 +227,7 @@ export default function Layout() {
                     sx={{
                       border: 1,
                       borderColor: cashDayClosed ? 'success.main' : cashCheckPending ? 'warning.main' : 'primary.main',
-                      borderRadius: 2.5,
+                      borderRadius: '10px',
                       width: 38,
                       height: 38,
                     }}
@@ -241,7 +242,7 @@ export default function Layout() {
                   color={cashDayClosed ? 'success' : cashCheckPending ? 'warning' : 'primary'}
                   startIcon={<AccountBalanceWalletRoundedIcon />}
                   onClick={() => openCashDialog()}
-                  sx={{ fontWeight: 700, whiteSpace: 'nowrap', height: 38 }}
+                  sx={{ fontWeight: 700, whiteSpace: 'nowrap', height: 38, borderRadius: '10px' }}
                 >
                   {cashDayClosed ? 'Cash Drawer Closed ✓' : cashCheckPending ? 'Cash Drawer (!)' : 'Cash Drawer'}
                 </Button>
@@ -267,21 +268,69 @@ export default function Layout() {
               </FormControl>
             )}
 
+            <Tooltip title="Help & User Guide (English / മലയാളം)">
+              {isMobile ? (
+                <IconButton
+                  onClick={() => navigate('/help')}
+                  color="primary"
+                  aria-label="Help Guide"
+                  sx={{
+                    border: 1,
+                    borderColor: 'primary.main',
+                    borderRadius: '10px',
+                    width: 38,
+                    height: 38,
+                  }}
+                >
+                  <HelpOutlineRoundedIcon fontSize="small" />
+                </IconButton>
+              ) : (
+                <Button
+                  size="small"
+                  variant={location.pathname === '/help' ? 'contained' : 'outlined'}
+                  color="primary"
+                  startIcon={<HelpOutlineRoundedIcon />}
+                  onClick={() => navigate('/help')}
+                  sx={{ fontWeight: 700, whiteSpace: 'nowrap', height: 38, borderRadius: '10px' }}
+                >
+                  Help
+                </Button>
+              )}
+            </Tooltip>
+
             <Tooltip title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}>
-              <IconButton
-                onClick={toggleMode}
-                color="inherit"
-                aria-label="Toggle dark mode"
-                sx={{
-                  border: 1,
-                  borderColor: 'divider',
-                  borderRadius: 2.5,
-                  width: 38,
-                  height: 38,
-                }}
-              >
-                {isDark ? <LightModeRoundedIcon sx={{ color: '#FBBF24' }} fontSize="small" /> : <DarkModeRoundedIcon fontSize="small" />}
-              </IconButton>
+              {isMobile ? (
+                <IconButton
+                  onClick={toggleMode}
+                  color={isDark ? 'warning' : 'primary'}
+                  aria-label="Toggle theme"
+                  sx={{
+                    border: 1,
+                    borderColor: isDark ? 'warning.main' : 'primary.main',
+                    borderRadius: '10px',
+                    width: 38,
+                    height: 38,
+                  }}
+                >
+                  {isDark ? <LightModeRoundedIcon fontSize="small" /> : <DarkModeRoundedIcon fontSize="small" />}
+                </IconButton>
+              ) : (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color={isDark ? 'warning' : 'primary'}
+                  startIcon={isDark ? <LightModeRoundedIcon /> : <DarkModeRoundedIcon />}
+                  onClick={toggleMode}
+                  sx={{
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                    height: 38,
+                    borderRadius: '10px',
+                  }}
+                >
+                  {isDark ? 'Light' : 'Dark'}
+                </Button>
+              )}
             </Tooltip>
 
             {isMobile ? (
@@ -293,7 +342,7 @@ export default function Layout() {
                   sx={{
                     border: 1,
                     borderColor: 'error.main',
-                    borderRadius: 2.5,
+                    borderRadius: '10px',
                     width: 38,
                     height: 38,
                   }}
@@ -303,11 +352,12 @@ export default function Layout() {
               </Tooltip>
             ) : (
               <Button
+                size="small"
                 variant="outlined"
                 color="error"
                 startIcon={<LogoutRoundedIcon />}
                 onClick={handleLogout}
-                sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
+                sx={{ fontWeight: 700, whiteSpace: 'nowrap', height: 38, borderRadius: '10px' }}
               >
                 Logout
               </Button>
