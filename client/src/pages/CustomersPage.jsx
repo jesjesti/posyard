@@ -45,6 +45,7 @@ import {
 } from '../utils/format';
 import PageHeader from '../components/PageHeader';
 import TableToolbar from '../components/TableToolbar';
+import PrintReportDialog from '../components/PrintReportDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
 
@@ -87,6 +88,7 @@ export default function CustomersPage() {
   const [ledgerModal, setLedgerModal] = useState({ open: false, data: null, loading: false, tab: 0 });
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, customer: null, loading: false });
   const [deletePayConfirm, setDeletePayConfirm] = useState({ open: false, payment: null, loading: false });
+  const [printOpen, setPrintOpen] = useState(false);
 
   const loadCustomers = useCallback(async () => {
     setLoading(true);
@@ -278,15 +280,22 @@ export default function CustomersPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search customer, company, phone, or vehicle..."
+          hasActiveFilters={Boolean(typeFilter)}
+          onClearFilters={() => {
+            setSearch('');
+            setTypeFilter('');
+          }}
+          onPrint={() => setPrintOpen(true)}
           countLabel={`${customers.length} customer(s)`}
           filters={
             <TextField
               select
+              fullWidth={false}
               size="small"
               label="Customer Type"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              sx={{ minWidth: 160, bgcolor: '#FFFFFF' }}
+              sx={{ width: { xs: '100% !important', sm: '175px !important' } }}
             >
               <MenuItem value="">All Types</MenuItem>
               <MenuItem value="WALK_IN">Walk-in</MenuItem>
@@ -720,6 +729,37 @@ export default function CustomersPage() {
         loading={deletePayConfirm.loading}
         onClose={() => setDeletePayConfirm({ open: false, payment: null, loading: false })}
         onConfirm={handleDeletePayment}
+      />
+
+      <PrintReportDialog
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        title="Print Customers Report"
+        endpoint="/api/reports/customers/pdf"
+        initialFilters={{ search, type: typeFilter, balance: '' }}
+        fields={[
+          {
+            name: 'type',
+            label: 'Customer Type',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Types' },
+              { value: 'WALK_IN', label: 'Walk-in' },
+              { value: 'REGISTERED', label: 'Registered Company' },
+              { value: 'DRIVER', label: 'Vehicle Driver' },
+            ],
+          },
+          {
+            name: 'balance',
+            label: 'Credit Balance',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Customers' },
+              { value: 'DUE', label: 'With Credit Due Only' },
+              { value: 'SETTLED', label: 'No Credit Due Only' },
+            ],
+          },
+        ]}
       />
     </Box>
   );

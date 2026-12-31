@@ -49,6 +49,7 @@ import {
 } from '../utils/format';
 import PageHeader from '../components/PageHeader';
 import TableToolbar from '../components/TableToolbar';
+import PrintReportDialog from '../components/PrintReportDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
 
@@ -93,6 +94,7 @@ export default function SalesPage() {
   const [viewModal, setViewModal] = useState({ open: false, data: null, loading: false });
   const [cancelConfirm, setCancelConfirm] = useState({ open: false, sale: null, loading: false });
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, sale: null, loading: false });
+  const [printOpen, setPrintOpen] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -330,15 +332,22 @@ export default function SalesPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search invoice #, customer, phone, or vehicle..."
+          hasActiveFilters={Boolean(statusFilter)}
+          onClearFilters={() => {
+            setSearch('');
+            setStatusFilter('');
+          }}
+          onPrint={() => setPrintOpen(true)}
           countLabel={`${sales.length} bill(s)`}
           filters={
             <TextField
               select
+              fullWidth={false}
               size="small"
               label="Payment Status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              sx={{ minWidth: 160, bgcolor: '#FFFFFF' }}
+              sx={{ width: { xs: '100% !important', sm: '170px !important' } }}
             >
               <MenuItem value="">All</MenuItem>
               <MenuItem value="PAID">Paid</MenuItem>
@@ -1039,6 +1048,38 @@ export default function SalesPage() {
         loading={deleteConfirm.loading}
         onClose={() => setDeleteConfirm({ open: false, sale: null, loading: false })}
         onConfirm={handleDelete}
+      />
+
+      <PrintReportDialog
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        title="Print Sales Report"
+        endpoint="/api/reports/sales/pdf"
+        showDateRange
+        initialFilters={{ search, paymentStatus: statusFilter, gstBill: '' }}
+        fields={[
+          {
+            name: 'paymentStatus',
+            label: 'Payment Status',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Statuses' },
+              { value: 'PAID', label: 'Paid Only' },
+              { value: 'PARTIAL', label: 'Partial Only' },
+              { value: 'CREDIT', label: 'Full Credit Only' },
+            ],
+          },
+          {
+            name: 'gstBill',
+            label: 'GST Bill Requested',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Bills' },
+              { value: 'YES', label: 'Yes (GST Bill)' },
+              { value: 'NO', label: 'No (Regular Bill)' },
+            ],
+          },
+        ]}
       />
     </Box>
   );

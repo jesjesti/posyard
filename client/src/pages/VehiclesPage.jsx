@@ -38,6 +38,7 @@ import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDate, PAYMENT_MODE_LABELS, PAYMENT_MODES, todayInput, VEHICLE_TYPES } from '../utils/format';
 import PageHeader from '../components/PageHeader';
 import TableToolbar from '../components/TableToolbar';
+import PrintReportDialog from '../components/PrintReportDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
 
@@ -77,6 +78,7 @@ export default function VehiclesPage() {
   const [ledgerModal, setLedgerModal] = useState({ open: false, data: null, loading: false, tab: 0 });
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, vehicle: null, loading: false });
   const [deletePayConfirm, setDeletePayConfirm] = useState({ open: false, payment: null, loading: false });
+  const [printOpen, setPrintOpen] = useState(false);
 
   const loadVehicles = useCallback(async () => {
     setLoading(true);
@@ -268,6 +270,8 @@ export default function VehiclesPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search vehicle #, driver name, phone, or owner..."
+          onClearFilters={() => setSearch('')}
+          onPrint={() => setPrintOpen(true)}
           countLabel={`${vehicles.length} vehicle(s)`}
         />
         <TableContainer>
@@ -701,6 +705,27 @@ export default function VehiclesPage() {
         loading={deletePayConfirm.loading}
         onClose={() => setDeletePayConfirm({ open: false, payment: null, loading: false })}
         onConfirm={handleDeletePayment}
+      />
+
+      <PrintReportDialog
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        title="Print Transport Vehicles Report"
+        endpoint="/api/reports/vehicles/pdf"
+        initialFilters={{ search, balance: '' }}
+        fields={[
+          {
+            name: 'balance',
+            label: 'Balance Filter',
+            type: 'select',
+            fullWidth: true,
+            options: [
+              { value: '', label: 'All Vehicles' },
+              { value: 'DUE', label: 'Pending Freight Due Only' },
+              { value: 'SETTLED', label: 'Settled Only' },
+            ],
+          },
+        ]}
       />
     </Box>
   );

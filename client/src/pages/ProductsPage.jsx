@@ -39,6 +39,7 @@ import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatQty, PRODUCT_UNITS } from '../utils/format';
 import PageHeader from '../components/PageHeader';
 import TableToolbar from '../components/TableToolbar';
+import PrintReportDialog from '../components/PrintReportDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 
 const emptyProduct = {
@@ -96,6 +97,7 @@ export default function ProductsPage() {
   const [stockForm, setStockForm] = useState({ tenant_id: '', mode: 'ADD', quantity: '' });
 
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, product: null, loading: false });
+  const [printOpen, setPrintOpen] = useState(false);
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -276,12 +278,18 @@ export default function ProductsPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search product name, SKU, or category..."
+          hasActiveFilters={lowStockOnly}
+          onClearFilters={() => {
+            setSearch('');
+            setLowStockOnly(false);
+          }}
+          onPrint={() => setPrintOpen(true)}
           countLabel={`${products.length} product(s)`}
           filters={
             <FormControlLabel
               control={<Switch size="small" checked={lowStockOnly} onChange={(e) => setLowStockOnly(e.target.checked)} />}
-              label={<Typography variant="body2">Low stock only</Typography>}
-              sx={{ m: 0 }}
+              label={<Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>Low stock only</Typography>}
+              sx={{ m: 0, px: 1.5, height: 40, borderRadius: 2.5, border: '1px solid #E2E8F0', bgcolor: '#FFFFFF' }}
             />
           }
         />
@@ -699,6 +707,27 @@ export default function ProductsPage() {
         loading={deleteConfirm.loading}
         onClose={() => setDeleteConfirm({ open: false, product: null, loading: false })}
         onConfirm={handleDelete}
+      />
+
+      <PrintReportDialog
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        title="Print Products & Stock Report"
+        endpoint="/api/reports/products/pdf"
+        initialFilters={{ search, stock: lowStockOnly ? 'LOW' : '' }}
+        fields={[
+          {
+            name: 'stock',
+            label: 'Stock Filter',
+            type: 'select',
+            fullWidth: true,
+            options: [
+              { value: '', label: 'All Products' },
+              { value: 'LOW', label: 'Low Stock Only' },
+              { value: 'OUT', label: 'Out of Stock Only' },
+            ],
+          },
+        ]}
       />
     </Box>
   );

@@ -37,6 +37,7 @@ import {
 } from '../utils/format';
 import PageHeader from '../components/PageHeader';
 import TableToolbar from '../components/TableToolbar';
+import PrintReportDialog from '../components/PrintReportDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
 
@@ -71,6 +72,7 @@ export default function AccountingPage() {
   const [saving, setSaving] = useState(false);
 
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, entry: null, loading: false });
+  const [printOpen, setPrintOpen] = useState(false);
 
   const loadEntries = useCallback(async () => {
     setLoading(true);
@@ -204,16 +206,26 @@ export default function AccountingPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search description, category, or person..."
+          hasActiveFilters={Boolean(typeFilter || categoryFilter || fromDate || toDate)}
+          onClearFilters={() => {
+            setSearch('');
+            setTypeFilter('');
+            setCategoryFilter('');
+            setFromDate('');
+            setToDate('');
+          }}
+          onPrint={() => setPrintOpen(true)}
           countLabel={`${entries.length} entry(ies)`}
           filters={
             <>
               <TextField
                 select
+                fullWidth={false}
                 size="small"
                 label="Type"
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
-                sx={{ minWidth: 135, bgcolor: '#FFFFFF' }}
+                sx={{ width: { xs: '100% !important', sm: '140px !important' } }}
               >
                 <MenuItem value="">All</MenuItem>
                 <MenuItem value="DEBIT">Debit (Out)</MenuItem>
@@ -221,11 +233,12 @@ export default function AccountingPage() {
               </TextField>
               <TextField
                 select
+                fullWidth={false}
                 size="small"
                 label="Category"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                sx={{ minWidth: 155, bgcolor: '#FFFFFF' }}
+                sx={{ width: { xs: '100% !important', sm: '170px !important' } }}
               >
                 <MenuItem value="">All Categories</MenuItem>
                 {ACCOUNTING_CATEGORIES.map((c) => (
@@ -235,22 +248,24 @@ export default function AccountingPage() {
                 ))}
               </TextField>
               <TextField
+                fullWidth={false}
                 label="From"
                 type="date"
                 size="small"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
                 InputLabelProps={{ shrink: true }}
-                sx={{ width: 145, bgcolor: '#FFFFFF' }}
+                sx={{ width: { xs: '100% !important', sm: '155px !important' } }}
               />
               <TextField
+                fullWidth={false}
                 label="To"
                 type="date"
                 size="small"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
                 InputLabelProps={{ shrink: true }}
-                sx={{ width: 145, bgcolor: '#FFFFFF' }}
+                sx={{ width: { xs: '100% !important', sm: '155px !important' } }}
               />
             </>
           }
@@ -482,6 +497,42 @@ export default function AccountingPage() {
         loading={deleteConfirm.loading}
         onClose={() => setDeleteConfirm({ open: false, entry: null, loading: false })}
         onConfirm={handleDelete}
+      />
+
+      <PrintReportDialog
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        title="Print Accounting / Daybook Report"
+        endpoint="/api/reports/accounting/pdf"
+        showDateRange
+        initialFilters={{
+          search,
+          type: typeFilter,
+          category: categoryFilter,
+          from: fromDate,
+          to: toDate,
+        }}
+        fields={[
+          {
+            name: 'type',
+            label: 'Entry Type',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Entries' },
+              { value: 'DEBIT', label: 'Debit (Money Out)' },
+              { value: 'CREDIT', label: 'Credit (Money In)' },
+            ],
+          },
+          {
+            name: 'category',
+            label: 'Category',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Categories' },
+              ...ACCOUNTING_CATEGORIES.map((c) => ({ value: c, label: c })),
+            ],
+          },
+        ]}
       />
     </Box>
   );

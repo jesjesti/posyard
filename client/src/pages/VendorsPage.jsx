@@ -38,6 +38,7 @@ import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDate, PAYMENT_MODE_LABELS, PAYMENT_MODES, todayInput } from '../utils/format';
 import PageHeader from '../components/PageHeader';
 import TableToolbar from '../components/TableToolbar';
+import PrintReportDialog from '../components/PrintReportDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
 
@@ -79,6 +80,7 @@ export default function VendorsPage() {
   const [ledgerModal, setLedgerModal] = useState({ open: false, data: null, loading: false, tab: 0 });
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, vendor: null, loading: false });
   const [deletePayConfirm, setDeletePayConfirm] = useState({ open: false, payment: null, loading: false });
+  const [printOpen, setPrintOpen] = useState(false);
 
   const loadVendors = useCallback(async () => {
     setLoading(true);
@@ -275,7 +277,9 @@ export default function VendorsPage() {
         <TableToolbar
           search={search}
           onSearchChange={setSearch}
-          searchPlaceholder="Search vendor name, phone, contact, or materials..."
+          searchPlaceholder="Search vendor name, phone, or materials..."
+          onClearFilters={() => setSearch('')}
+          onPrint={() => setPrintOpen(true)}
           countLabel={`${vendors.length} vendor(s)`}
         />
         <TableContainer>
@@ -720,6 +724,27 @@ export default function VendorsPage() {
         loading={deletePayConfirm.loading}
         onClose={() => setDeletePayConfirm({ open: false, payment: null, loading: false })}
         onConfirm={handleDeletePayment}
+      />
+
+      <PrintReportDialog
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        title="Print Vendors Report"
+        endpoint="/api/reports/vendors/pdf"
+        initialFilters={{ search, balance: '' }}
+        fields={[
+          {
+            name: 'balance',
+            label: 'Balance Filter',
+            type: 'select',
+            fullWidth: true,
+            options: [
+              { value: '', label: 'All Vendors' },
+              { value: 'DUE', label: 'Pending Balance Due Only' },
+              { value: 'SETTLED', label: 'Settled (Zero / Advance) Only' },
+            ],
+          },
+        ]}
       />
     </Box>
   );

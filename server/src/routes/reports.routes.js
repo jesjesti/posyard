@@ -1,0 +1,648 @@
+const express = require('express');
+const { getPool } = require('../config/db');
+const { requireAuth } = require('../middleware/auth');
+const { asyncHandler } = require('../middleware/errorHandler');
+const { getReadTenantScope } = require('../utils/tenant');
+const { streamTabularReportPdf, money, qty, fmtDate } = require('../utils/pdfReport');
+const { CUSTOMER_TYPES } = require('../utils/validators');
+
+const router = express.Router();
+router.use(requireAuth);
+
+async function resolveScopeLabel(pool, scope) {
+  if (scope.isAllTenants) return 'All Yards (Consolidated)';
+  const [rows] = await pool.query(`SELECT business_name FROM users WHERE id = ? LIMIT 1`, [scope.tenantId]);
+  return rows.length ? rows[0].business_name : 'Selected Yard';
+}
+
+function buildDateFilter(from, to) {
+  const parts = [];
+  if (from) parts.push(`From: ${fmtDate(from)}`);
+  if (to) parts.push(`To: ${fmtDate(to)}`);
+  return parts;
+}
+
+// GET /api/reports/vendors/pdf
+router.get(
+  '/vendors/pdf',
+  asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const scope = getReadTenantScope(req, 'tenant_id');
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const balance = String(req.query.balance || '').toUpperCase(); // DUE | SETTLED
+
+    const where = ['v.is_deleted = 0'];
+    const params = [];
+    if (search) {
+      where.push(`(v.name LIKE ? OR v.phone LIKE ? OR v.contact_person LIKE ? OR v.supplied_products LIKE ?)`);
+      const like = `%${search}%`;
+      params.push(like, like, like, like);
+    }
+
+    const poWhere = scope.isAllTenants ? 'is_deleted = 0 AND status = "RECEIVED"' : 'is_deleted = 0 AND status = "RECEIVED" AND tenant_id = ?';
+    const vpWhere = scope.isAllTenants ? 'is_deleted = 0' : 'is_deleted = 0 AND tenant_id = ?';
+    const subParams = scope.isAllTenants ? [] : [scope.tenantId, scope.tenantId];
+
+    let [rows] = await pool.query(
+      `SELECT v.name, v.contact_person, v.phone, v.supplied_products,
+              COALESCE(po_agg.total_purchased, 0) AS total_purchased,
+              COALESCE(vp_agg.total_paid, 0) AS total_paid,
+              COALESCE(vp_agg.total_write_off, 0) AS total_write_off,
+              (COALESCE(po_agg.total_purchased, 0) - COALESCE(vp_agg.total_paid, 0) - COALESCE(vp_agg.total_write_off, 0)) AS balance_due
+       FROM vendors v
+       LEFT JOIN (SELECT vendor_id, SUM(total_amount) AS total_purchased FROM purchase_orders WHERE ${poWhere} GROUP BY vendor_id) po_agg ON po_agg.vendor_id = v.id
+       LEFT JOIN (SELECT vendor_id, SUM(amount) AS total_paid, SUM(write_off_amount) AS total_write_off FROM vendor_payments WHERE ${vpWhere} GROUP BY vendor_id) vp_agg ON vp_agg.vendor_id = v.id
+       WHERE ${where.join(' AND ')}
+       ORDER BY v.name ASC`,
+      [...subParams, ...params]
+    );
+
+    if (balance === 'DUE') rows = rows.filter((r) => Number(r.balance_due) > 0);
+    if (balance === 'SETTLED') rows = rows.filter((r) => Number(r.balance_due) <= 0);
+
+    const scopeLabel = await resolveScopeLabel(pool, scope);
+    const totalPurchased = rows.reduce((s, r) => s + Number(r.total_purchased), 0);
+    const totalPaid = rows.reduce((s, r) => s + Number(r.total_paid), 0);
+    const totalWriteOff = rows.reduce((s, r) => s + Number(r.total_write_off), 0);
+    const totalDue = rows.reduce((s, r) => s + Number(r.balance_due), 0);
+
+    const filters = [`Scope: ${scopeLabel}`];
+    if (search) filters.push(`Search: "${search}"`);
+    if (balance === 'DUE') filters.push('Balance: Pending Due Only');
+    if (balance === 'SETTLED') filters.push('Balance: Settled Only');
+
+    streamTabularReportPdf(res, {
+      filename: 'vendors-report',
+      title: 'Vendors & Suppliers Report',
+      businessName: req.user.business_name,
+      subtitle: scopeLabel,
+      filterSummary: filters,
+      columns: [
+        { key: 'name', label: 'Vendor Name', weight: 2.2 },
+        { key: 'contact', label: 'Contact / Phone', weight: 1.8 },
+        { key: 'supplied_products', label: 'Materials', weight: 2 },
+        { key: 'purchased_fmt', label: 'Purchased', weight: 1.3, align: 'right' },
+        { key: 'paid_fmt', label: 'Paid', weight: 1.3, align: 'right' },
+        { key: 'writeoff_fmt', label: 'Write-off', weight: 1.1, align: 'right' },
+        { key: 'due_fmt', label: 'Balance Due', weight: 1.3, align: 'right' },
+      ],
+      rows: rows.map((r) => ({
+        name: r.name,
+        contact: [r.contact_person, r.phone].filter(Boolean).join(' / ') || '-',
+        supplied_products: r.supplied_products || '-',
+        purchased_fmt: money(r.total_purchased),
+        paid_fmt: money(r.total_paid),
+        writeoff_fmt: money(r.total_write_off),
+        due_fmt: money(r.balance_due),
+      })),
+      totals: [
+        { label: 'Total Purchased', value: money(totalPurchased) },
+        { label: 'Total Paid', value: money(totalPaid), color: '#15803D' },
+        { label: 'Total Write-off', value: money(totalWriteOff), color: '#0369A1' },
+        { label: 'Total Balance Due', value: money(totalDue), color: '#B91C1C' },
+      ],
+    });
+  })
+);
+
+// GET /api/reports/products/pdf
+router.get(
+  '/products/pdf',
+  asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const scope = getReadTenantScope(req, 'tenant_id');
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const stockFilter = String(req.query.stock || '').toUpperCase(); // LOW | OUT
+
+    const where = ['p.is_deleted = 0'];
+    const params = [];
+    if (search) {
+      where.push(`(p.name LIKE ? OR p.sku LIKE ? OR p.category LIKE ?)`);
+      const like = `%${search}%`;
+      params.push(like, like, like);
+    }
+
+    let query;
+    let queryParams;
+    if (scope.isAllTenants) {
+      query = `
+        SELECT p.name, p.sku, p.category, p.unit, p.purchase_price, p.margin_type, p.margin_value,
+               p.selling_price, p.low_stock_threshold, COALESCE(ps_all.total_stock, 0) AS stock_qty
+        FROM products p
+        LEFT JOIN (SELECT product_id, SUM(stock_qty) AS total_stock FROM product_stocks GROUP BY product_id) ps_all ON ps_all.product_id = p.id
+        WHERE ${where.join(' AND ')}
+        ORDER BY p.name ASC`;
+      queryParams = params;
+    } else {
+      query = `
+        SELECT p.name, p.sku, p.category, p.unit, p.purchase_price, p.margin_type, p.margin_value,
+               p.selling_price, COALESCE(ps.low_stock_threshold, p.low_stock_threshold) AS low_stock_threshold,
+               COALESCE(ps.stock_qty, 0) AS stock_qty
+        FROM products p
+        LEFT JOIN product_stocks ps ON ps.product_id = p.id AND ps.tenant_id = ?
+        WHERE ${where.join(' AND ')}
+        ORDER BY p.name ASC`;
+      queryParams = [scope.tenantId, ...params];
+    }
+
+    let [rows] = await pool.query(query, queryParams);
+    if (stockFilter === 'LOW') rows = rows.filter((r) => Number(r.stock_qty) <= Number(r.low_stock_threshold));
+    if (stockFilter === 'OUT') rows = rows.filter((r) => Number(r.stock_qty) <= 0);
+
+    const scopeLabel = await resolveScopeLabel(pool, scope);
+    const totalStockValue = rows.reduce((s, r) => s + Number(r.stock_qty) * Number(r.purchase_price), 0);
+    const lowCount = rows.filter((r) => Number(r.stock_qty) <= Number(r.low_stock_threshold)).length;
+
+    const filters = [`Stock Scope: ${scopeLabel}`];
+    if (search) filters.push(`Search: "${search}"`);
+    if (stockFilter === 'LOW') filters.push('Filter: Low Stock Only');
+    if (stockFilter === 'OUT') filters.push('Filter: Out of Stock Only');
+
+    streamTabularReportPdf(res, {
+      filename: 'products-stock-report',
+      title: 'Products & Stock Report',
+      businessName: req.user.business_name,
+      subtitle: scopeLabel,
+      filterSummary: filters,
+      columns: [
+        { key: 'name', label: 'Product Name', weight: 2.5 },
+        { key: 'category', label: 'Category', weight: 1.4 },
+        { key: 'unit', label: 'Unit', weight: 0.9, align: 'center' },
+        { key: 'stock_fmt', label: 'In Stock', weight: 1.2, align: 'right' },
+        { key: 'cost_fmt', label: 'Cost Price', weight: 1.3, align: 'right' },
+        { key: 'margin_fmt', label: 'Margin', weight: 1.1, align: 'center' },
+        { key: 'sell_fmt', label: 'Selling Price', weight: 1.3, align: 'right' },
+        { key: 'val_fmt', label: 'Stock Value', weight: 1.5, align: 'right' },
+      ],
+      rows: rows.map((r) => ({
+        name: r.sku ? `${r.name} (${r.sku})` : r.name,
+        category: r.category || '-',
+        unit: r.unit,
+        stock_fmt: qty(r.stock_qty),
+        cost_fmt: money(r.purchase_price),
+        margin_fmt: r.margin_type === 'FIXED' ? `+${money(r.margin_value)}` : `${Number(r.margin_value).toFixed(1)}%`,
+        sell_fmt: money(r.selling_price),
+        val_fmt: money(Number(r.stock_qty) * Number(r.purchase_price)),
+      })),
+      totals: [
+        { label: 'Products Listed', value: String(rows.length) },
+        { label: 'Low Stock Items', value: String(lowCount), color: lowCount > 0 ? '#B45309' : '#15803D' },
+        { label: 'Total Stock Value (at Cost)', value: money(totalStockValue), color: '#1E3A5F' },
+      ],
+    });
+  })
+);
+
+// GET /api/reports/customers/pdf
+router.get(
+  '/customers/pdf',
+  asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const scope = getReadTenantScope(req, 'tenant_id');
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const customerType = String(req.query.type || '').toUpperCase();
+    const balance = String(req.query.balance || '').toUpperCase(); // DUE | SETTLED
+
+    const where = ['c.is_deleted = 0'];
+    const params = [];
+    if (search) {
+      where.push(`(c.name LIKE ? OR c.phone LIKE ? OR c.company_name LIKE ? OR c.vehicle_number LIKE ?)`);
+      const like = `%${search}%`;
+      params.push(like, like, like, like);
+    }
+    if (CUSTOMER_TYPES.includes(customerType)) {
+      where.push(`c.customer_type = ?`);
+      params.push(customerType);
+    }
+
+    const salesWhere = scope.isAllTenants
+      ? 'is_deleted = 0 AND status = "COMPLETED" AND customer_id IS NOT NULL'
+      : 'is_deleted = 0 AND status = "COMPLETED" AND customer_id IS NOT NULL AND tenant_id = ?';
+    const cpWhere = scope.isAllTenants ? 'is_deleted = 0' : 'is_deleted = 0 AND tenant_id = ?';
+    const subParams = scope.isAllTenants ? [] : [scope.tenantId, scope.tenantId];
+
+    let [rows] = await pool.query(
+      `SELECT c.name, c.customer_type, c.company_name, c.phone, c.vehicle_number,
+              COALESCE(s_agg.total_billed, 0) AS total_billed,
+              (COALESCE(s_agg.total_upfront_paid, 0) + COALESCE(cp_agg.total_settlement_paid, 0)) AS total_paid,
+              (COALESCE(s_agg.total_billed, 0) - COALESCE(s_agg.total_upfront_paid, 0) - COALESCE(cp_agg.total_settlement_paid, 0)) AS credit_balance
+       FROM customers c
+       LEFT JOIN (SELECT customer_id, SUM(final_amount) AS total_billed, SUM(paid_amount) AS total_upfront_paid FROM sales WHERE ${salesWhere} GROUP BY customer_id) s_agg ON s_agg.customer_id = c.id
+       LEFT JOIN (SELECT customer_id, SUM(amount) AS total_settlement_paid FROM customer_payments WHERE ${cpWhere} GROUP BY customer_id) cp_agg ON cp_agg.customer_id = c.id
+       WHERE ${where.join(' AND ')}
+       ORDER BY c.name ASC`,
+      [...subParams, ...params]
+    );
+
+    if (balance === 'DUE') rows = rows.filter((r) => Number(r.credit_balance) > 0);
+    if (balance === 'SETTLED') rows = rows.filter((r) => Number(r.credit_balance) <= 0);
+
+    const scopeLabel = await resolveScopeLabel(pool, scope);
+    const totalBilled = rows.reduce((s, r) => s + Number(r.total_billed), 0);
+    const totalPaid = rows.reduce((s, r) => s + Number(r.total_paid), 0);
+    const totalDue = rows.reduce((s, r) => s + Number(r.credit_balance), 0);
+
+    const typeLabels = { WALK_IN: 'Walk-in', REGISTERED: 'Registered', DRIVER: 'Driver' };
+    const filters = [`Scope: ${scopeLabel}`];
+    if (search) filters.push(`Search: "${search}"`);
+    if (CUSTOMER_TYPES.includes(customerType)) filters.push(`Type: ${typeLabels[customerType]}`);
+    if (balance === 'DUE') filters.push('Balance: Credit Due Only');
+    if (balance === 'SETTLED') filters.push('Balance: No Due Only');
+
+    streamTabularReportPdf(res, {
+      filename: 'customers-report',
+      title: 'Customers & Credit Balance Report',
+      businessName: req.user.business_name,
+      subtitle: scopeLabel,
+      filterSummary: filters,
+      columns: [
+        { key: 'name', label: 'Customer Name', weight: 2.2 },
+        { key: 'type_fmt', label: 'Type', weight: 1.1, align: 'center' },
+        { key: 'phone_veh', label: 'Phone / Vehicle', weight: 1.8 },
+        { key: 'billed_fmt', label: 'Total Billed', weight: 1.4, align: 'right' },
+        { key: 'paid_fmt', label: 'Total Paid', weight: 1.4, align: 'right' },
+        { key: 'due_fmt', label: 'Credit Due', weight: 1.4, align: 'right' },
+      ],
+      rows: rows.map((r) => ({
+        name: r.company_name ? `${r.name} (${r.company_name})` : r.name,
+        type_fmt: typeLabels[r.customer_type] || r.customer_type,
+        phone_veh: [r.phone, r.vehicle_number].filter(Boolean).join(' / ') || '-',
+        billed_fmt: money(r.total_billed),
+        paid_fmt: money(r.total_paid),
+        due_fmt: money(r.credit_balance),
+      })),
+      totals: [
+        { label: 'Total Billed', value: money(totalBilled) },
+        { label: 'Total Paid', value: money(totalPaid), color: '#15803D' },
+        { label: 'Total Credit Due', value: money(totalDue), color: '#B91C1C' },
+      ],
+    });
+  })
+);
+
+// GET /api/reports/vehicles/pdf
+router.get(
+  '/vehicles/pdf',
+  asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const scope = getReadTenantScope(req, 'tenant_id');
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const balance = String(req.query.balance || '').toUpperCase();
+
+    const where = ['tv.is_deleted = 0'];
+    const params = [];
+    if (search) {
+      where.push(`(tv.vehicle_number LIKE ? OR tv.driver_name LIKE ? OR tv.driver_phone LIKE ? OR tv.owner_name LIKE ?)`);
+      const like = `%${search}%`;
+      params.push(like, like, like, like);
+    }
+
+    const salesWhere = scope.isAllTenants
+      ? 'is_deleted = 0 AND status = "COMPLETED" AND transport_vehicle_id IS NOT NULL'
+      : 'is_deleted = 0 AND status = "COMPLETED" AND transport_vehicle_id IS NOT NULL AND tenant_id = ?';
+    const vpWhere = scope.isAllTenants ? 'is_deleted = 0' : 'is_deleted = 0 AND tenant_id = ?';
+    const subParams = scope.isAllTenants ? [] : [scope.tenantId, scope.tenantId];
+
+    let [rows] = await pool.query(
+      `SELECT tv.vehicle_number, tv.vehicle_type, tv.driver_name, tv.driver_phone, tv.owner_name,
+              COALESCE(s_agg.trip_count, 0) AS trip_count,
+              COALESCE(s_agg.total_freight, 0) AS total_freight,
+              (COALESCE(s_agg.total_upfront_paid, 0) + COALESCE(vp_agg.total_settlement_paid, 0)) AS total_paid,
+              (COALESCE(s_agg.total_freight, 0) - COALESCE(s_agg.total_upfront_paid, 0) - COALESCE(vp_agg.total_settlement_paid, 0)) AS balance_due
+       FROM transport_vehicles tv
+       LEFT JOIN (SELECT transport_vehicle_id, COUNT(*) AS trip_count, SUM(transport_cost) AS total_freight, SUM(transport_paid_amount) AS total_upfront_paid FROM sales WHERE ${salesWhere} GROUP BY transport_vehicle_id) s_agg ON s_agg.transport_vehicle_id = tv.id
+       LEFT JOIN (SELECT vehicle_id, SUM(amount) AS total_settlement_paid FROM vehicle_payments WHERE ${vpWhere} GROUP BY vehicle_id) vp_agg ON vp_agg.vehicle_id = tv.id
+       WHERE ${where.join(' AND ')}
+       ORDER BY tv.vehicle_number ASC`,
+      [...subParams, ...params]
+    );
+
+    if (balance === 'DUE') rows = rows.filter((r) => Number(r.balance_due) > 0);
+    if (balance === 'SETTLED') rows = rows.filter((r) => Number(r.balance_due) <= 0);
+
+    const scopeLabel = await resolveScopeLabel(pool, scope);
+    const totalFreight = rows.reduce((s, r) => s + Number(r.total_freight), 0);
+    const totalPaid = rows.reduce((s, r) => s + Number(r.total_paid), 0);
+    const totalDue = rows.reduce((s, r) => s + Number(r.balance_due), 0);
+
+    const filters = [`Scope: ${scopeLabel}`];
+    if (search) filters.push(`Search: "${search}"`);
+    if (balance === 'DUE') filters.push('Balance: Pending Due Only');
+    if (balance === 'SETTLED') filters.push('Balance: Settled Only');
+
+    streamTabularReportPdf(res, {
+      filename: 'transport-vehicles-report',
+      title: 'Transport Vehicles & Freight Report',
+      businessName: req.user.business_name,
+      subtitle: scopeLabel,
+      filterSummary: filters,
+      columns: [
+        { key: 'vehicle_number', label: 'Vehicle #', weight: 1.5 },
+        { key: 'vehicle_type', label: 'Type', weight: 1.1 },
+        { key: 'driver', label: 'Driver / Phone', weight: 2.0 },
+        { key: 'trip_count', label: 'Trips', weight: 0.8, align: 'center' },
+        { key: 'freight_fmt', label: 'Freight Earned', weight: 1.4, align: 'right' },
+        { key: 'paid_fmt', label: 'Paid', weight: 1.4, align: 'right' },
+        { key: 'due_fmt', label: 'Balance Due', weight: 1.4, align: 'right' },
+      ],
+      rows: rows.map((r) => ({
+        vehicle_number: r.vehicle_number,
+        vehicle_type: r.vehicle_type,
+        driver: [r.driver_name, r.driver_phone].filter(Boolean).join(' / ') || '-',
+        trip_count: String(r.trip_count),
+        freight_fmt: money(r.total_freight),
+        paid_fmt: money(r.total_paid),
+        due_fmt: money(r.balance_due),
+      })),
+      totals: [
+        { label: 'Total Freight Earned', value: money(totalFreight) },
+        { label: 'Total Paid', value: money(totalPaid), color: '#15803D' },
+        { label: 'Total Balance Due', value: money(totalDue), color: '#B91C1C' },
+      ],
+    });
+  })
+);
+
+// GET /api/reports/purchases/pdf
+router.get(
+  '/purchases/pdf',
+  asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const scope = getReadTenantScope(req, 'po.tenant_id');
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const vendorId = req.query.vendorId ? Number(req.query.vendorId) : null;
+    const status = String(req.query.status || '').toUpperCase();
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
+
+    const where = [scope.clause, 'po.is_deleted = 0'];
+    const params = [...scope.params];
+
+    if (search) {
+      where.push(`(po.po_number LIKE ? OR v.name LIKE ? OR po.vehicle_number LIKE ? OR po.driver_name LIKE ?)`);
+      const like = `%${search}%`;
+      params.push(like, like, like, like);
+    }
+    if (vendorId && Number.isInteger(vendorId)) {
+      where.push('po.vendor_id = ?');
+      params.push(vendorId);
+    }
+    if (['RECEIVED', 'CANCELLED'].includes(status)) {
+      where.push('po.status = ?');
+      params.push(status);
+    }
+    if (from) {
+      where.push('po.order_date >= ?');
+      params.push(from);
+    }
+    if (to) {
+      where.push('po.order_date <= ?');
+      params.push(to);
+    }
+
+    const [rows] = await pool.query(
+      `SELECT po.po_number, po.order_date, po.vehicle_number, po.driver_name, po.total_amount, po.status,
+              v.name AS vendor_name, u.business_name AS tenant_name,
+              (SELECT GROUP_CONCAT(CONCAT(poi.product_name, ' (', TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM poi.quantity)), ' ', poi.unit, ')') SEPARATOR ', ')
+               FROM purchase_order_items poi WHERE poi.purchase_order_id = po.id) AS item_summary
+       FROM purchase_orders po
+       JOIN vendors v ON v.id = po.vendor_id
+       JOIN users u ON u.id = po.tenant_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY po.order_date DESC, po.id DESC`,
+      params
+    );
+
+    const scopeLabel = await resolveScopeLabel(pool, scope);
+    const totalReceived = rows.filter((r) => r.status === 'RECEIVED').reduce((s, r) => s + Number(r.total_amount), 0);
+
+    const filters = [`Yard: ${scopeLabel}`, ...buildDateFilter(from, to)];
+    if (search) filters.push(`Search: "${search}"`);
+    if (status) filters.push(`Status: ${status}`);
+
+    streamTabularReportPdf(res, {
+      filename: 'purchase-orders-report',
+      title: 'Purchase Orders Report',
+      businessName: req.user.business_name,
+      subtitle: scopeLabel,
+      filterSummary: filters,
+      columns: [
+        { key: 'order_date_fmt', label: 'Date', weight: 1.1 },
+        { key: 'po_number', label: 'PO #', weight: 1.4 },
+        { key: 'tenant_name', label: 'Yard', weight: 1.3 },
+        { key: 'vendor_name', label: 'Vendor', weight: 1.6 },
+        { key: 'item_summary', label: 'Items', weight: 2.2 },
+        { key: 'vehicle_number', label: 'Vehicle #', weight: 1.2 },
+        { key: 'status', label: 'Status', weight: 1.0, align: 'center' },
+        { key: 'total_fmt', label: 'Amount', weight: 1.3, align: 'right' },
+      ],
+      rows: rows.map((r) => ({
+        order_date_fmt: fmtDate(r.order_date),
+        po_number: r.po_number,
+        tenant_name: r.tenant_name,
+        vendor_name: r.vendor_name,
+        item_summary: r.item_summary || '-',
+        vehicle_number: r.vehicle_number || '-',
+        status: r.status,
+        total_fmt: money(r.total_amount),
+      })),
+      totals: [
+        { label: 'Total Orders', value: String(rows.length) },
+        { label: 'Total Received Value', value: money(totalReceived), color: '#1E3A5F' },
+      ],
+    });
+  })
+);
+
+// GET /api/reports/sales/pdf
+router.get(
+  '/sales/pdf',
+  asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const scope = getReadTenantScope(req, 's.tenant_id');
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const paymentStatus = String(req.query.paymentStatus || '').toUpperCase();
+    const gstBill = String(req.query.gstBill || '').toUpperCase(); // YES | NO
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
+
+    const where = [scope.clause, 's.is_deleted = 0'];
+    const params = [...scope.params];
+
+    if (search) {
+      where.push(`(s.invoice_number LIKE ? OR s.customer_name LIKE ? OR s.customer_phone LIKE ? OR s.vehicle_number LIKE ?)`);
+      const like = `%${search}%`;
+      params.push(like, like, like, like);
+    }
+    if (['PAID', 'PARTIAL', 'CREDIT'].includes(paymentStatus)) {
+      where.push('s.payment_status = ?');
+      params.push(paymentStatus);
+    }
+    if (gstBill === 'YES') where.push('s.is_gst_applied = 1');
+    if (gstBill === 'NO') where.push('s.is_gst_applied = 0');
+    if (from) {
+      where.push('s.sale_date >= ?');
+      params.push(from);
+    }
+    if (to) {
+      where.push('s.sale_date <= ?');
+      params.push(to);
+    }
+
+    const [rows] = await pool.query(
+      `SELECT s.invoice_number, s.sale_date, s.customer_name, s.vehicle_number, s.final_amount,
+              s.paid_amount, s.balance_amount, s.payment_status, s.is_gst_applied, s.status,
+              s.transport_cost, u.business_name AS tenant_name,
+              (SELECT GROUP_CONCAT(CONCAT(si.product_name, ' (', TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM si.quantity)), ' ', si.unit, ')') SEPARATOR ', ')
+               FROM sale_items si WHERE si.sale_id = s.id) AS item_summary
+       FROM sales s
+       JOIN users u ON u.id = s.tenant_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY s.sale_date DESC, s.id DESC`,
+      params
+    );
+
+    const activeRows = rows.filter((r) => r.status === 'COMPLETED');
+    const totalSales = activeRows.reduce((s, r) => s + Number(r.final_amount), 0);
+    const totalPaid = activeRows.reduce((s, r) => s + Number(r.paid_amount), 0);
+    const totalCredit = activeRows.reduce((s, r) => s + Number(r.balance_amount), 0);
+    const totalFreight = activeRows.reduce((s, r) => s + Number(r.transport_cost || 0), 0);
+
+    const scopeLabel = await resolveScopeLabel(pool, scope);
+    const filters = [`Yard: ${scopeLabel}`, ...buildDateFilter(from, to)];
+    if (search) filters.push(`Search: "${search}"`);
+    if (paymentStatus) filters.push(`Payment: ${paymentStatus}`);
+    if (gstBill) filters.push(`GST Bill: ${gstBill}`);
+
+    streamTabularReportPdf(res, {
+      filename: 'sales-report',
+      title: 'Sales & Billing Report',
+      businessName: req.user.business_name,
+      subtitle: scopeLabel,
+      filterSummary: filters,
+      columns: [
+        { key: 'date_fmt', label: 'Date', weight: 1.0 },
+        { key: 'invoice_number', label: 'Invoice #', weight: 1.3 },
+        { key: 'tenant_name', label: 'Yard', weight: 1.2 },
+        { key: 'customer_name', label: 'Customer', weight: 1.5 },
+        { key: 'item_summary', label: 'Items', weight: 2.0 },
+        { key: 'gst_fmt', label: 'GST', weight: 0.6, align: 'center' },
+        { key: 'total_fmt', label: 'Final', weight: 1.2, align: 'right' },
+        { key: 'paid_fmt', label: 'Paid', weight: 1.1, align: 'right' },
+        { key: 'due_fmt', label: 'Credit', weight: 1.1, align: 'right' },
+        { key: 'status_fmt', label: 'Status', weight: 0.9, align: 'center' },
+      ],
+      rows: rows.map((r) => ({
+        date_fmt: fmtDate(r.sale_date),
+        invoice_number: r.invoice_number,
+        tenant_name: r.tenant_name,
+        customer_name: r.customer_name,
+        item_summary: r.item_summary || '-',
+        gst_fmt: r.is_gst_applied ? 'Yes' : 'No',
+        total_fmt: money(r.final_amount),
+        paid_fmt: money(r.paid_amount),
+        due_fmt: money(r.balance_amount),
+        status_fmt: r.status === 'CANCELLED' ? 'CANCELLED' : r.payment_status,
+      })),
+      totals: [
+        { label: 'Total Sales Value', value: money(totalSales), color: '#1E3A5F' },
+        { label: 'Paid on Bills', value: money(totalPaid), color: '#15803D' },
+        { label: 'Credit Balance', value: money(totalCredit), color: '#B91C1C' },
+        { label: 'Freight Charges', value: money(totalFreight) },
+      ],
+    });
+  })
+);
+
+// GET /api/reports/accounting/pdf
+router.get(
+  '/accounting/pdf',
+  asyncHandler(async (req, res) => {
+    const pool = getPool();
+    const scope = getReadTenantScope(req, 'ae.tenant_id');
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const entryType = String(req.query.type || '').toUpperCase();
+    const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
+
+    const where = [scope.clause, 'ae.is_deleted = 0'];
+    const params = [...scope.params];
+
+    if (search) {
+      where.push(`(ae.title LIKE ? OR ae.category LIKE ? OR ae.other_category_details LIKE ? OR ae.party_name LIKE ? OR ae.notes LIKE ?)`);
+      const like = `%${search}%`;
+      params.push(like, like, like, like, like);
+    }
+    if (['DEBIT', 'CREDIT'].includes(entryType)) {
+      where.push('ae.entry_type = ?');
+      params.push(entryType);
+    }
+    if (category) {
+      where.push('ae.category = ?');
+      params.push(category);
+    }
+    if (from) {
+      where.push('ae.entry_date >= ?');
+      params.push(from);
+    }
+    if (to) {
+      where.push('ae.entry_date <= ?');
+      params.push(to);
+    }
+
+    const [rows] = await pool.query(
+      `SELECT ae.entry_date, ae.entry_type, ae.category, ae.other_category_details, ae.title,
+              ae.party_name, ae.payment_mode, ae.amount, u.business_name AS tenant_name
+       FROM accounting_entries ae
+       JOIN users u ON u.id = ae.tenant_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY ae.entry_date DESC, ae.id DESC`,
+      params
+    );
+
+    const totalDebit = rows.filter((r) => r.entry_type === 'DEBIT').reduce((s, r) => s + Number(r.amount), 0);
+    const totalCredit = rows.filter((r) => r.entry_type === 'CREDIT').reduce((s, r) => s + Number(r.amount), 0);
+
+    const scopeLabel = await resolveScopeLabel(pool, scope);
+    const filters = [`Scope: ${scopeLabel}`, ...buildDateFilter(from, to)];
+    if (search) filters.push(`Search: "${search}"`);
+    if (entryType) filters.push(`Type: ${entryType}`);
+    if (category) filters.push(`Category: ${category}`);
+
+    streamTabularReportPdf(res, {
+      filename: 'accounting-daybook-report',
+      title: 'Accounting / Daybook Report',
+      businessName: req.user.business_name,
+      subtitle: scopeLabel,
+      filterSummary: filters,
+      columns: [
+        { key: 'date_fmt', label: 'Date', weight: 1.0 },
+        { key: 'tenant_name', label: 'Yard / Office', weight: 1.3 },
+        { key: 'entry_type', label: 'Type', weight: 0.9, align: 'center' },
+        { key: 'category_fmt', label: 'Category', weight: 1.5 },
+        { key: 'title', label: 'Description', weight: 2.2 },
+        { key: 'party_name', label: 'Party', weight: 1.3 },
+        { key: 'payment_mode', label: 'Mode', weight: 1.0 },
+        { key: 'amount_fmt', label: 'Amount', weight: 1.3, align: 'right' },
+      ],
+      rows: rows.map((r) => ({
+        date_fmt: fmtDate(r.entry_date),
+        tenant_name: r.tenant_name,
+        entry_type: r.entry_type,
+        category_fmt: r.category === 'Other' && r.other_category_details ? `Other (${r.other_category_details})` : r.category,
+        title: r.title,
+        party_name: r.party_name || '-',
+        payment_mode: r.payment_mode,
+        amount_fmt: `${r.entry_type === 'CREDIT' ? '+' : '-'} ${money(r.amount)}`,
+      })),
+      totals: [
+        { label: 'Total Credit (In)', value: money(totalCredit), color: '#15803D' },
+        { label: 'Total Debit (Out)', value: money(totalDebit), color: '#B91C1C' },
+        { label: 'Net Balance', value: money(totalCredit - totalDebit), color: '#1E3A5F' },
+      ],
+    });
+  })
+);
+
+module.exports = router;

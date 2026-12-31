@@ -37,6 +37,7 @@ import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDate, formatQty, todayInput } from '../utils/format';
 import PageHeader from '../components/PageHeader';
 import TableToolbar from '../components/TableToolbar';
+import PrintReportDialog from '../components/PrintReportDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
 
@@ -71,6 +72,7 @@ export default function PurchasesPage() {
   const [viewModal, setViewModal] = useState({ open: false, data: null, loading: false });
   const [cancelConfirm, setCancelConfirm] = useState({ open: false, po: null, loading: false });
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, po: null, loading: false });
+  const [printOpen, setPrintOpen] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -229,15 +231,22 @@ export default function PurchasesPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search PO #, vendor, vehicle #, or driver..."
+          hasActiveFilters={Boolean(vendorFilter)}
+          onClearFilters={() => {
+            setSearch('');
+            setVendorFilter('');
+          }}
+          onPrint={() => setPrintOpen(true)}
           countLabel={`${purchases.length} order(s)`}
           filters={
             <TextField
               select
+              fullWidth={false}
               size="small"
               label="Vendor"
               value={vendorFilter}
               onChange={(e) => setVendorFilter(e.target.value)}
-              sx={{ minWidth: 180, bgcolor: '#FFFFFF' }}
+              sx={{ width: { xs: '100% !important', sm: '200px !important' } }}
             >
               <MenuItem value="">All Vendors</MenuItem>
               {vendors.map((v) => (
@@ -656,6 +665,36 @@ export default function PurchasesPage() {
         loading={deleteConfirm.loading}
         onClose={() => setDeleteConfirm({ open: false, po: null, loading: false })}
         onConfirm={handleDelete}
+      />
+
+      <PrintReportDialog
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        title="Print Purchase Orders Report"
+        endpoint="/api/reports/purchases/pdf"
+        showDateRange
+        initialFilters={{ search, vendorId: vendorFilter, status: '' }}
+        fields={[
+          {
+            name: 'vendorId',
+            label: 'Vendor',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Vendors' },
+              ...vendors.map((v) => ({ value: String(v.id), label: v.name })),
+            ],
+          },
+          {
+            name: 'status',
+            label: 'Order Status',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Statuses' },
+              { value: 'RECEIVED', label: 'Received Only' },
+              { value: 'CANCELLED', label: 'Cancelled Only' },
+            ],
+          },
+        ]}
       />
     </Box>
   );
