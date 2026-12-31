@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Card,
@@ -93,8 +94,10 @@ export default function ProductsPage() {
     selling_price: '',
   });
 
-  const [stockModal, setStockModal] = useState({ open: false, product: null });
-  const [stockForm, setStockForm] = useState({ tenant_id: '', mode: 'ADD', quantity: '' });
+  const [stockModalOpen, setStockModalOpen] = useState(false);
+  const [stockCatalog, setStockCatalog] = useState([]);
+  const [stockLoading, setStockLoading] = useState(false);
+  const [stockForm, setStockForm] = useState({ product_id: '', tenant_id: '', mode: 'ADD', quantity: '' });
 
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, product: null, loading: false });
   const [printOpen, setPrintOpen] = useState(false);
@@ -193,22 +196,69 @@ export default function ProductsPage() {
     }
   };
 
-  const openStockPopup = (p) => {
+  const openStockPopup = async () => {
+    const defaultTenantId = selectedTenantId !== 'all' ? selectedTenantId : yards[0] ? String(yards[0].id) : '';
     setStockForm({
-      tenant_id: selectedTenantId !== 'all' ? selectedTenantId : yards[0] ? String(yards[0].id) : '',
+      product_id: '',
+      tenant_id: defaultTenantId,
       mode: 'ADD',
       quantity: '',
     });
-    setStockModal({ open: true, product: p });
+    setStockModalOpen(true);
+    setStockLoading(true);
+    try {
+      const { data } = await api.get('/products', { params: { ...tenantParams } });
+      setStockCatalog(data.products || []);
+    } catch (err) {
+      showError(getErrorMessage(err));
+      setStockCatalog(products);
+    } finally {
+      setStockLoading(false);
+    }
   };
+
+  const selectedStockProduct = stockCatalog.find((p) => String(p.id) === String(stockForm.product_id)) || null;
+
+  const getProductYardStock = (product, yardId) => {
+    if (!product) return 0;
+    if (isSuperAdmin && yardId) {
+      const match = product.stock_by_yard?.find((sy) => String(sy.tenant_id) === String(yardId));
+      return match ? Number(match.stock_qty) : 0;
+    }
+    return Number(product.stock_qty || 0);
+  };
+
+  const currentStockQty = getProductYardStock(selectedStockProduct, stockForm.tenant_id);
+  const hasStockQtyInput = stockForm.quantity !== '' && stockForm.quantity !== null;
+  const adjustQtyVal = hasStockQtyInput ? Number(stockForm.quantity) : 0;
+  const nextStockQty = !hasStockQtyInput
+    ? currentStockQty
+    : stockForm.mode === 'ADD'
+    ? currentStockQty + adjustQtyVal
+    : stockForm.mode === 'SUBTRACT'
+    ? currentStockQty - adjustQtyVal
+    : adjustQtyVal;
+  const isNegativeResult = hasStockQtyInput && nextStockQty < 0;
 
   const handleSaveStock = async (e) => {
     e.preventDefault();
+    if (!selectedStockProduct) {
+      showError('Please select a product to adjust stock.');
+      return;
+    }
+    if (isNegativeResult) {
+      showError('Yard stock quantity cannot become negative.');
+      return;
+    }
     setSaving(true);
     try {
-      await api.patch(`/products/${stockModal.product.id}/stock`, stockForm);
-      showSuccess('Yard stock updated.');
-      setStockModal({ open: false, product: null });
+      await api.patch(`/products/${selectedStockProduct.id}/stock`, {
+        tenant_id: stockForm.tenant_id,
+        mode: stockForm.mode,
+        quantity: stockForm.quantity,
+      });
+      showSuccess(`Stock updated for ${selectedStockProduct.name}.`);
+      setStockModalOpen(false);
       loadProducts();
     } catch (err) {
       showError(getErrorMessage(err));
@@ -237,6 +287,17 @@ export default function ProductsPage() {
       <PageHeader
         title="Products & Stock"
         subtitle="Common material catalog with per-yard stock tracking. Set margin as a percentage (%) or fixed value (₹)."
+        extra={
+          <Button
+            variant="outlined"
+            size="large"
+            startIcon={<InventoryRoundedIcon />}
+            onClick={openStockPopup}
+            sx={{ whiteSpace: 'nowrap', width: { xs: '100%', sm: 'auto' } }}
+          >
+            Stock Adjustment
+          </Button>
+        }
         actionLabel="Add Product"
         actionIcon={<AddRoundedIcon />}
         onAction={openAdd}
@@ -365,11 +426,6 @@ export default function ProductsPage() {
                         >
                           Margin
                         </Button>
-                        <Tooltip title="Adjust Yard Stock">
-                          <IconButton size="small" color="primary" onClick={() => openStockPopup(p)}>
-                            <InventoryRoundedIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
                         <Tooltip title="Edit Product">
                           <IconButton size="small" onClick={() => openEdit(p)}>
                             <EditRoundedIcon fontSize="small" />
@@ -644,15 +700,12 @@ export default function ProductsPage() {
         </Box>
       </Dialog>
 
-      {/* Yard Stock Adjustment Popup */}
-      <Dialog open={stockModal.open} onClose={() => setStockModal({ open: false, product: null })} maxWidth="xs" fullWidth>
+      {/* Common Stock Adjustment Popup */}
+      <Dialog open={stockModalOpen} onClose={() => setStockModalOpen(false)} maxWidth="xs" fullWidth>
         <Box component="form" onSubmit={handleSaveStock}>
-          <DialogTitle sx={{ fontWeight: 700 }}>Adjust Yard Stock</DialogTitle>
+          <DialogTitle sx={{ fontWeight: 700 }}>Stock Adjustment</DialogTitle>
           <DialogContent dividers>
-            <Alert severity="info" sx={{ mb: 2 }}>
-              <strong>{stockModal.product?.name}</strong>
-            </Alert>
-            <Stack spacing={2}>
+            <Stack spacing={2} sx={{ pt: 0.5 }}>
               {isSuperAdmin && (
                 <TextField
                   select
@@ -668,6 +721,82 @@ export default function ProductsPage() {
                   ))}
                 </TextField>
               )}
+
+              <Autocomplete
+                options={stockCatalog}
+                loading={stockLoading}
+                value={selectedStockProduct}
+                onChange={(_, val) => setStockForm((prev) => ({ ...prev, product_id: val ? String(val.id) : '' }))}
+                getOptionLabel={(opt) => `${opt.name} (${opt.unit})`}
+                isOptionEqualToValue={(opt, val) => String(opt.id) === String(val.id)}
+                noOptionsText={stockLoading ? 'Loading products...' : 'No products found'}
+                renderOption={(props, opt) => {
+                  const { key, ...optionProps } = props;
+                  const qty = getProductYardStock(opt, stockForm.tenant_id);
+                  return (
+                    <Box
+                      component="li"
+                      key={opt.id}
+                      {...optionProps}
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between !important',
+                        gap: 1,
+                      }}
+                    >
+                      <Box>
+                        <Typography variant="body2" fontWeight={600}>
+                          {opt.name}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Unit: {opt.unit}
+                          {opt.category ? ` • ${opt.category}` : ''}
+                        </Typography>
+                      </Box>
+                      <Chip
+                        size="small"
+                        color={qty <= 0 ? 'error' : qty <= Number(opt.low_stock_threshold) ? 'warning' : 'success'}
+                        label={`${formatQty(qty)} ${opt.unit}`}
+                      />
+                    </Box>
+                  );
+                }}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    label="Select Product *"
+                    placeholder="Choose product to adjust..."
+                    required={!selectedStockProduct}
+                  />
+                )}
+              />
+
+              {selectedStockProduct && (
+                <Paper variant="outlined" sx={{ p: 1.5, bgcolor: 'background.subtle' }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                        CURRENT STOCK
+                      </Typography>
+                      <Typography variant="h6">
+                        {formatQty(currentStockQty)} {selectedStockProduct.unit}
+                      </Typography>
+                    </Box>
+                    {hasStockQtyInput && (
+                      <Box sx={{ textAlign: 'right' }}>
+                        <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                          NEW STOCK
+                        </Typography>
+                        <Typography variant="h6" color={isNegativeResult ? 'error.main' : 'primary.main'}>
+                          {formatQty(nextStockQty)} {selectedStockProduct.unit}
+                        </Typography>
+                      </Box>
+                    )}
+                  </Stack>
+                </Paper>
+              )}
+
               <TextField
                 select
                 label="Action"
@@ -678,21 +807,33 @@ export default function ProductsPage() {
                 <MenuItem value="SUBTRACT">Remove / Damage Stock (-)</MenuItem>
                 <MenuItem value="SET">Set Exact Quantity</MenuItem>
               </TextField>
+
               <TextField
-                label={`Quantity (${stockModal.product?.unit || 'Unit'}) *`}
+                label={`Quantity (${selectedStockProduct?.unit || 'Unit'}) *`}
                 type="number"
                 inputProps={{ step: '0.001', min: '0' }}
                 value={stockForm.quantity}
                 onChange={(e) => setStockForm({ ...stockForm, quantity: e.target.value })}
+                disabled={!selectedStockProduct}
                 required
               />
+
+              {isNegativeResult && (
+                <Alert severity="error">
+                  Stock cannot become negative. Current stock is {formatQty(currentStockQty)} {selectedStockProduct?.unit}.
+                </Alert>
+              )}
             </Stack>
           </DialogContent>
           <DialogActions sx={{ px: 3, py: 2 }}>
-            <Button onClick={() => setStockModal({ open: false, product: null })} color="inherit" variant="outlined">
+            <Button onClick={() => setStockModalOpen(false)} color="inherit" variant="outlined">
               Cancel
             </Button>
-            <Button type="submit" variant="contained" disabled={saving}>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={saving || !selectedStockProduct || (isSuperAdmin && !stockForm.tenant_id) || !hasStockQtyInput || isNegativeResult}
+            >
               {saving ? 'Saving...' : 'Update Stock'}
             </Button>
           </DialogActions>
