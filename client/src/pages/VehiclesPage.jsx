@@ -723,13 +723,24 @@ export default function VehiclesPage() {
         onClose={() => setPrintOpen(false)}
         title="Print Transport Vehicles Report"
         endpoint="/api/reports/vehicles/pdf"
-        initialFilters={{ search, balance: '' }}
+        initialFilters={{ search, vehicleId: '', balance: '' }}
         fields={[
+          {
+            name: 'vehicleId',
+            label: 'Transport Vehicle',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Vehicles' },
+              ...vehicles.map((v) => ({
+                value: String(v.id),
+                label: v.driver_name ? `${v.vehicle_number} (${v.driver_name})` : v.vehicle_number,
+              })),
+            ],
+          },
           {
             name: 'balance',
             label: 'Balance Filter',
             type: 'select',
-            fullWidth: true,
             options: [
               { value: '', label: 'All Vehicles' },
               { value: 'DUE', label: 'Pending Freight Due Only' },
@@ -745,17 +756,25 @@ export default function VehiclesPage() {
           title={`Print Ledger — ${ledgerModal.data.vehicle.vehicle_number}`}
           endpoint={`/api/reports/vehicles/${ledgerModal.data.vehicle.id}/ledger/pdf`}
           showDateRange
-          initialFilters={{ section: 'ALL' }}
+          initialFilters={{ section: 'ALL', paymentMode: '' }}
           fields={[
             {
               name: 'section',
               label: 'Include Entries',
               type: 'select',
-              fullWidth: true,
               options: [
                 { value: 'ALL', label: 'Both Trips & Payouts' },
                 { value: 'PAYMENTS', label: 'Payouts Only' },
                 { value: 'TRIPS', label: 'Delivery Trips Only' },
+              ],
+            },
+            {
+              name: 'paymentMode',
+              label: 'Payout Mode',
+              type: 'select',
+              options: [
+                { value: '', label: 'All Modes' },
+                ...PAYMENT_MODES.map((m) => ({ value: m, label: PAYMENT_MODE_LABELS[m] })),
               ],
             },
           ]}

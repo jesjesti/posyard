@@ -30,9 +30,14 @@ router.get(
     const scope = getReadTenantScope(req, 'tenant_id');
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const balance = String(req.query.balance || '').toUpperCase(); // DUE | SETTLED
+    const vendorId = req.query.vendorId ? Number(req.query.vendorId) : null;
 
     const where = ['v.is_deleted = 0'];
     const params = [];
+    if (vendorId && Number.isInteger(vendorId)) {
+      where.push('v.id = ?');
+      params.push(vendorId);
+    }
     if (search) {
       where.push(`(v.name LIKE ? OR v.phone LIKE ? OR v.contact_person LIKE ? OR v.supplied_products LIKE ?)`);
       const like = `%${search}%`;
@@ -67,6 +72,7 @@ router.get(
     const totalDue = rows.reduce((s, r) => s + Number(r.balance_due), 0);
 
     const filters = [`Scope: ${scopeLabel}`];
+    if (vendorId && rows.length === 1) filters.push(`Vendor: ${rows[0].name}`);
     if (search) filters.push(`Search: "${search}"`);
     if (balance === 'DUE') filters.push('Balance: Pending Due Only');
     if (balance === 'SETTLED') filters.push('Balance: Settled Only');
@@ -113,9 +119,19 @@ router.get(
     const scope = getReadTenantScope(req, 'tenant_id');
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const stockFilter = String(req.query.stock || '').toUpperCase(); // LOW | OUT
+    const productId = req.query.productId ? Number(req.query.productId) : null;
+    const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
 
     const where = ['p.is_deleted = 0'];
     const params = [];
+    if (productId && Number.isInteger(productId)) {
+      where.push('p.id = ?');
+      params.push(productId);
+    }
+    if (category) {
+      where.push('p.category = ?');
+      params.push(category);
+    }
     if (search) {
       where.push(`(p.name LIKE ? OR p.sku LIKE ? OR p.category LIKE ?)`);
       const like = `%${search}%`;
@@ -154,6 +170,8 @@ router.get(
     const lowCount = rows.filter((r) => Number(r.stock_qty) <= Number(r.low_stock_threshold)).length;
 
     const filters = [`Stock Scope: ${scopeLabel}`];
+    if (category) filters.push(`Category: ${category}`);
+    if (productId && rows.length === 1) filters.push(`Product: ${rows[0].name}`);
     if (search) filters.push(`Search: "${search}"`);
     if (stockFilter === 'LOW') filters.push('Filter: Low Stock Only');
     if (stockFilter === 'OUT') filters.push('Filter: Out of Stock Only');
@@ -202,9 +220,14 @@ router.get(
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const customerType = String(req.query.type || '').toUpperCase();
     const balance = String(req.query.balance || '').toUpperCase(); // DUE | SETTLED
+    const customerId = req.query.customerId ? Number(req.query.customerId) : null;
 
     const where = ['c.is_deleted = 0'];
     const params = [];
+    if (customerId && Number.isInteger(customerId)) {
+      where.push('c.id = ?');
+      params.push(customerId);
+    }
     if (search) {
       where.push(`(c.name LIKE ? OR c.phone LIKE ? OR c.company_name LIKE ? OR c.vehicle_number LIKE ?)`);
       const like = `%${search}%`;
@@ -244,6 +267,7 @@ router.get(
 
     const typeLabels = { WALK_IN: 'Walk-in', REGISTERED: 'Registered', DRIVER: 'Driver' };
     const filters = [`Scope: ${scopeLabel}`];
+    if (customerId && rows.length === 1) filters.push(`Customer: ${rows[0].name}`);
     if (search) filters.push(`Search: "${search}"`);
     if (CUSTOMER_TYPES.includes(customerType)) filters.push(`Type: ${typeLabels[customerType]}`);
     if (balance === 'DUE') filters.push('Balance: Credit Due Only');
@@ -288,9 +312,14 @@ router.get(
     const scope = getReadTenantScope(req, 'tenant_id');
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const balance = String(req.query.balance || '').toUpperCase();
+    const vehicleId = req.query.vehicleId ? Number(req.query.vehicleId) : null;
 
     const where = ['tv.is_deleted = 0'];
     const params = [];
+    if (vehicleId && Number.isInteger(vehicleId)) {
+      where.push('tv.id = ?');
+      params.push(vehicleId);
+    }
     if (search) {
       where.push(`(tv.vehicle_number LIKE ? OR tv.driver_name LIKE ? OR tv.driver_phone LIKE ? OR tv.owner_name LIKE ?)`);
       const like = `%${search}%`;
@@ -326,6 +355,7 @@ router.get(
     const totalDue = rows.reduce((s, r) => s + Number(r.balance_due), 0);
 
     const filters = [`Scope: ${scopeLabel}`];
+    if (vehicleId && rows.length === 1) filters.push(`Vehicle: ${rows[0].vehicle_number}`);
     if (search) filters.push(`Search: "${search}"`);
     if (balance === 'DUE') filters.push('Balance: Pending Due Only');
     if (balance === 'SETTLED') filters.push('Balance: Settled Only');
@@ -371,6 +401,7 @@ router.get(
     const scope = getReadTenantScope(req, 'po.tenant_id');
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const vendorId = req.query.vendorId ? Number(req.query.vendorId) : null;
+    const productId = req.query.productId ? Number(req.query.productId) : null;
     const status = String(req.query.status || '').toUpperCase();
     const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
     const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
@@ -386,6 +417,10 @@ router.get(
     if (vendorId && Number.isInteger(vendorId)) {
       where.push('po.vendor_id = ?');
       params.push(vendorId);
+    }
+    if (productId && Number.isInteger(productId)) {
+      where.push('EXISTS (SELECT 1 FROM purchase_order_items px WHERE px.purchase_order_id = po.id AND px.product_id = ?)');
+      params.push(productId);
     }
     if (['RECEIVED', 'CANCELLED'].includes(status)) {
       where.push('po.status = ?');
@@ -417,6 +452,14 @@ router.get(
     const totalReceived = rows.filter((r) => r.status === 'RECEIVED').reduce((s, r) => s + Number(r.total_amount), 0);
 
     const filters = [`Yard: ${scopeLabel}`, ...buildDateFilter(from, to)];
+    if (vendorId && Number.isInteger(vendorId)) {
+      const [[vRow]] = await pool.query('SELECT name FROM vendors WHERE id = ? LIMIT 1', [vendorId]);
+      if (vRow) filters.push(`Vendor: ${vRow.name}`);
+    }
+    if (productId && Number.isInteger(productId)) {
+      const [[pRow]] = await pool.query('SELECT name FROM products WHERE id = ? LIMIT 1', [productId]);
+      if (pRow) filters.push(`Product: ${pRow.name}`);
+    }
     if (search) filters.push(`Search: "${search}"`);
     if (status) filters.push(`Status: ${status}`);
 
@@ -463,6 +506,9 @@ router.get(
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const paymentStatus = String(req.query.paymentStatus || '').toUpperCase();
     const gstBill = String(req.query.gstBill || '').toUpperCase(); // YES | NO
+    const customerId = req.query.customerId ? Number(req.query.customerId) : null;
+    const productId = req.query.productId ? Number(req.query.productId) : null;
+    const vehicleId = req.query.vehicleId ? Number(req.query.vehicleId) : null;
     const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
     const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
 
@@ -473,6 +519,18 @@ router.get(
       where.push(`(s.invoice_number LIKE ? OR s.customer_name LIKE ? OR s.customer_phone LIKE ? OR s.vehicle_number LIKE ?)`);
       const like = `%${search}%`;
       params.push(like, like, like, like);
+    }
+    if (customerId && Number.isInteger(customerId)) {
+      where.push('s.customer_id = ?');
+      params.push(customerId);
+    }
+    if (vehicleId && Number.isInteger(vehicleId)) {
+      where.push('s.transport_vehicle_id = ?');
+      params.push(vehicleId);
+    }
+    if (productId && Number.isInteger(productId)) {
+      where.push('EXISTS (SELECT 1 FROM sale_items sx WHERE sx.sale_id = s.id AND sx.product_id = ?)');
+      params.push(productId);
     }
     if (['PAID', 'PARTIAL', 'CREDIT'].includes(paymentStatus)) {
       where.push('s.payment_status = ?');
@@ -510,6 +568,18 @@ router.get(
 
     const scopeLabel = await resolveScopeLabel(pool, scope);
     const filters = [`Yard: ${scopeLabel}`, ...buildDateFilter(from, to)];
+    if (customerId && Number.isInteger(customerId)) {
+      const [[cRow]] = await pool.query('SELECT name FROM customers WHERE id = ? LIMIT 1', [customerId]);
+      if (cRow) filters.push(`Customer: ${cRow.name}`);
+    }
+    if (productId && Number.isInteger(productId)) {
+      const [[pRow]] = await pool.query('SELECT name FROM products WHERE id = ? LIMIT 1', [productId]);
+      if (pRow) filters.push(`Product: ${pRow.name}`);
+    }
+    if (vehicleId && Number.isInteger(vehicleId)) {
+      const [[tvRow]] = await pool.query('SELECT vehicle_number FROM transport_vehicles WHERE id = ? LIMIT 1', [vehicleId]);
+      if (tvRow) filters.push(`Vehicle: ${tvRow.vehicle_number}`);
+    }
     if (search) filters.push(`Search: "${search}"`);
     if (paymentStatus) filters.push(`Payment: ${paymentStatus}`);
     if (gstBill) filters.push(`GST Bill: ${gstBill}`);
@@ -563,6 +633,8 @@ router.get(
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const entryType = String(req.query.type || '').toUpperCase();
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+    const paymentMode = String(req.query.paymentMode || '').toUpperCase();
+    const partyName = typeof req.query.partyName === 'string' ? req.query.partyName.trim() : '';
     const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
     const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
 
@@ -581,6 +653,14 @@ router.get(
     if (category) {
       where.push('ae.category = ?');
       params.push(category);
+    }
+    if (['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'CARD', 'OTHER'].includes(paymentMode)) {
+      where.push('ae.payment_mode = ?');
+      params.push(paymentMode);
+    }
+    if (partyName) {
+      where.push('ae.party_name LIKE ?');
+      params.push(`%${partyName}%`);
     }
     if (from) {
       where.push('ae.entry_date >= ?');
@@ -609,6 +689,8 @@ router.get(
     if (search) filters.push(`Search: "${search}"`);
     if (entryType) filters.push(`Type: ${entryType}`);
     if (category) filters.push(`Category: ${category}`);
+    if (paymentMode) filters.push(`Mode: ${paymentMode}`);
+    if (partyName) filters.push(`Party: "${partyName}"`);
 
     streamTabularReportPdf(res, {
       filename: 'accounting-daybook-report',
@@ -655,6 +737,7 @@ router.get(
     const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
     const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
     const section = String(req.query.section || 'ALL').toUpperCase(); // ALL | PAYMENTS | PURCHASES
+    const paymentMode = String(req.query.paymentMode || '').toUpperCase();
 
     const [vendors] = await pool.query(`SELECT * FROM vendors WHERE id = ? AND is_deleted = 0`, [vendorId]);
     if (!vendors.length) return res.status(404).json({ message: 'Vendor not found.' });
@@ -664,6 +747,10 @@ router.get(
     const payParams = [vendorId, ...scope.params];
     if (from) { payWhere.push('vp.payment_date >= ?'); payParams.push(from); }
     if (to) { payWhere.push('vp.payment_date <= ?'); payParams.push(to); }
+    if (['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'CARD', 'OTHER'].includes(paymentMode)) {
+      payWhere.push('vp.payment_mode = ?');
+      payParams.push(paymentMode);
+    }
 
     const poWhere = ['po.vendor_id = ?', 'po.is_deleted = 0', getReadTenantScope(req, 'po.tenant_id').clause];
     const poParams = [vendorId, ...scope.params];
@@ -765,6 +852,7 @@ router.get(
     const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
     const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
     const section = String(req.query.section || 'ALL').toUpperCase(); // ALL | PAYMENTS | SALES
+    const paymentStatus = String(req.query.paymentStatus || '').toUpperCase();
 
     const [customers] = await pool.query(`SELECT * FROM customers WHERE id = ? AND is_deleted = 0`, [customerId]);
     if (!customers.length) return res.status(404).json({ message: 'Customer not found.' });
@@ -774,6 +862,10 @@ router.get(
     const sParams = [customerId, ...scope.params];
     if (from) { sWhere.push('s.sale_date >= ?'); sParams.push(from); }
     if (to) { sWhere.push('s.sale_date <= ?'); sParams.push(to); }
+    if (['PAID', 'PARTIAL', 'CREDIT'].includes(paymentStatus)) {
+      sWhere.push('s.payment_status = ?');
+      sParams.push(paymentStatus);
+    }
 
     const cpWhere = ['cp.customer_id = ?', 'cp.is_deleted = 0', getReadTenantScope(req, 'cp.tenant_id').clause];
     const cpParams = [customerId, ...scope.params];
@@ -876,6 +968,7 @@ router.get(
     const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
     const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
     const section = String(req.query.section || 'ALL').toUpperCase(); // ALL | PAYMENTS | TRIPS
+    const paymentMode = String(req.query.paymentMode || '').toUpperCase();
 
     const [vehicles] = await pool.query(`SELECT * FROM transport_vehicles WHERE id = ? AND is_deleted = 0`, [vehicleId]);
     if (!vehicles.length) return res.status(404).json({ message: 'Transport vehicle not found.' });
@@ -890,6 +983,10 @@ router.get(
     const vpParams = [vehicleId, ...scope.params];
     if (from) { vpWhere.push('vp.payment_date >= ?'); vpParams.push(from); }
     if (to) { vpWhere.push('vp.payment_date <= ?'); vpParams.push(to); }
+    if (['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'CARD', 'OTHER'].includes(paymentMode)) {
+      vpWhere.push('vp.payment_mode = ?');
+      vpParams.push(paymentMode);
+    }
 
     const [trips] = await pool.query(
       `SELECT s.invoice_number, s.sale_date, s.customer_name, s.transport_cost, s.transport_paid_amount,

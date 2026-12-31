@@ -742,13 +742,21 @@ export default function VendorsPage() {
         onClose={() => setPrintOpen(false)}
         title="Print Vendors Report"
         endpoint="/api/reports/vendors/pdf"
-        initialFilters={{ search, balance: '' }}
+        initialFilters={{ search, vendorId: '', balance: '' }}
         fields={[
+          {
+            name: 'vendorId',
+            label: 'Vendor',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Vendors' },
+              ...vendors.map((v) => ({ value: String(v.id), label: v.name })),
+            ],
+          },
           {
             name: 'balance',
             label: 'Balance Filter',
             type: 'select',
-            fullWidth: true,
             options: [
               { value: '', label: 'All Vendors' },
               { value: 'DUE', label: 'Pending Balance Due Only' },
@@ -764,17 +772,25 @@ export default function VendorsPage() {
           title={`Print Ledger — ${ledgerModal.data.vendor.name}`}
           endpoint={`/api/reports/vendors/${ledgerModal.data.vendor.id}/ledger/pdf`}
           showDateRange
-          initialFilters={{ section: 'ALL' }}
+          initialFilters={{ section: 'ALL', paymentMode: '' }}
           fields={[
             {
               name: 'section',
               label: 'Include Entries',
               type: 'select',
-              fullWidth: true,
               options: [
                 { value: 'ALL', label: 'Both Purchases & Payouts' },
                 { value: 'PAYMENTS', label: 'Payouts Only' },
                 { value: 'PURCHASES', label: 'Purchase Orders Only' },
+              ],
+            },
+            {
+              name: 'paymentMode',
+              label: 'Payout Mode',
+              type: 'select',
+              options: [
+                { value: '', label: 'All Modes' },
+                ...PAYMENT_MODES.map((m) => ({ value: m, label: PAYMENT_MODE_LABELS[m] })),
               ],
             },
           ]}

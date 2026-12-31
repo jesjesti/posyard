@@ -714,8 +714,29 @@ export default function ProductsPage() {
         onClose={() => setPrintOpen(false)}
         title="Print Products & Stock Report"
         endpoint="/api/reports/products/pdf"
-        initialFilters={{ search, stock: lowStockOnly ? 'LOW' : '' }}
+        initialFilters={{ search, productId: '', category: '', stock: lowStockOnly ? 'LOW' : '' }}
         fields={[
+          {
+            name: 'productId',
+            label: 'Product',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Products' },
+              ...products.map((p) => ({ value: String(p.id), label: `${p.name} (${p.unit})` })),
+            ],
+          },
+          {
+            name: 'category',
+            label: 'Category',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Categories' },
+              ...[...new Set(products.map((p) => p.category).filter(Boolean))].map((cat) => ({
+                value: cat,
+                label: cat,
+              })),
+            ],
+          },
           {
             name: 'stock',
             label: 'Stock Filter',

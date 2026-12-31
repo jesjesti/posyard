@@ -1065,8 +1065,45 @@ export default function SalesPage() {
         title="Print Sales Report"
         endpoint="/api/reports/sales/pdf"
         showDateRange
-        initialFilters={{ search, paymentStatus: statusFilter, gstBill: '' }}
+        initialFilters={{
+          search,
+          customerId: '',
+          productId: '',
+          vehicleId: '',
+          paymentStatus: statusFilter,
+          gstBill: '',
+        }}
         fields={[
+          {
+            name: 'customerId',
+            label: 'Customer',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Customers' },
+              ...customers.map((c) => ({ value: String(c.id), label: c.name })),
+            ],
+          },
+          {
+            name: 'productId',
+            label: 'Product',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Products' },
+              ...products.map((p) => ({ value: String(p.id), label: `${p.name} (${p.unit})` })),
+            ],
+          },
+          {
+            name: 'vehicleId',
+            label: 'Transport Vehicle',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Vehicles' },
+              ...vehicles.map((v) => ({
+                value: String(v.id),
+                label: v.driver_name ? `${v.vehicle_number} (${v.driver_name})` : v.vehicle_number,
+              })),
+            ],
+          },
           {
             name: 'paymentStatus',
             label: 'Payment Status',
@@ -1082,6 +1119,7 @@ export default function SalesPage() {
             name: 'gstBill',
             label: 'GST Bill Requested',
             type: 'select',
+            fullWidth: true,
             options: [
               { value: '', label: 'All Bills' },
               { value: 'YES', label: 'Yes (GST Bill)' },

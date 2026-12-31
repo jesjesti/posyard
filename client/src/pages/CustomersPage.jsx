@@ -747,8 +747,18 @@ export default function CustomersPage() {
         onClose={() => setPrintOpen(false)}
         title="Print Customers Report"
         endpoint="/api/reports/customers/pdf"
-        initialFilters={{ search, type: typeFilter, balance: '' }}
+        initialFilters={{ search, customerId: '', type: typeFilter, balance: '' }}
         fields={[
+          {
+            name: 'customerId',
+            label: 'Customer',
+            type: 'select',
+            fullWidth: true,
+            options: [
+              { value: '', label: 'All Customers' },
+              ...customers.map((c) => ({ value: String(c.id), label: `${c.name} (${CUSTOMER_TYPE_LABELS[c.customer_type]})` })),
+            ],
+          },
           {
             name: 'type',
             label: 'Customer Type',
@@ -779,17 +789,27 @@ export default function CustomersPage() {
           title={`Print Ledger — ${ledgerModal.data.customer.name}`}
           endpoint={`/api/reports/customers/${ledgerModal.data.customer.id}/ledger/pdf`}
           showDateRange
-          initialFilters={{ section: 'ALL' }}
+          initialFilters={{ section: 'ALL', paymentStatus: '' }}
           fields={[
             {
               name: 'section',
               label: 'Include Entries',
               type: 'select',
-              fullWidth: true,
               options: [
                 { value: 'ALL', label: 'Both Sales Bills & Settlements' },
                 { value: 'PAYMENTS', label: 'Settlements Only' },
                 { value: 'SALES', label: 'Sales / Credit Bills Only' },
+              ],
+            },
+            {
+              name: 'paymentStatus',
+              label: 'Bill Payment Status',
+              type: 'select',
+              options: [
+                { value: '', label: 'All Bills' },
+                { value: 'PAID', label: 'Paid Only' },
+                { value: 'PARTIAL', label: 'Partial Only' },
+                { value: 'CREDIT', label: 'Full Credit Only' },
               ],
             },
           ]}

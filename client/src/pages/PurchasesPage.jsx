@@ -673,7 +673,7 @@ export default function PurchasesPage() {
         title="Print Purchase Orders Report"
         endpoint="/api/reports/purchases/pdf"
         showDateRange
-        initialFilters={{ search, vendorId: vendorFilter, status: '' }}
+        initialFilters={{ search, vendorId: vendorFilter, productId: '', status: '' }}
         fields={[
           {
             name: 'vendorId',
@@ -685,9 +685,19 @@ export default function PurchasesPage() {
             ],
           },
           {
+            name: 'productId',
+            label: 'Product',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Products' },
+              ...products.map((p) => ({ value: String(p.id), label: `${p.name} (${p.unit})` })),
+            ],
+          },
+          {
             name: 'status',
             label: 'Order Status',
             type: 'select',
+            fullWidth: true,
             options: [
               { value: '', label: 'All Statuses' },
               { value: 'RECEIVED', label: 'Received Only' },

@@ -509,6 +509,8 @@ export default function AccountingPage() {
           search,
           type: typeFilter,
           category: categoryFilter,
+          paymentMode: '',
+          partyName: '',
           from: fromDate,
           to: toDate,
         }}
@@ -531,6 +533,20 @@ export default function AccountingPage() {
               { value: '', label: 'All Categories' },
               ...ACCOUNTING_CATEGORIES.map((c) => ({ value: c, label: c })),
             ],
+          },
+          {
+            name: 'paymentMode',
+            label: 'Payment Mode',
+            type: 'select',
+            options: [
+              { value: '', label: 'All Modes' },
+              ...PAYMENT_MODES.map((m) => ({ value: m, label: PAYMENT_MODE_LABELS[m] })),
+            ],
+          },
+          {
+            name: 'partyName',
+            label: 'Paid To / Received From',
+            placeholder: 'Filter by person or shop name',
           },
         ]}
       />
