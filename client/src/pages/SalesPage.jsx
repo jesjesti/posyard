@@ -685,7 +685,7 @@ export default function SalesPage() {
 
                   {/* Transport Vehicle Section */}
                   <Typography variant="subtitle2" color="text.secondary" fontWeight={700} sx={{ mb: 1.5 }}>
-                    3. TRANSPORT VEHICLE & FREIGHT (OPTIONAL)
+                    3. TRANSPORT VEHICLE & CHARGES (OPTIONAL)
                   </Typography>
                   <Paper variant="outlined" sx={{ p: 2, bgcolor: 'background.toolbar', mb: 2 }}>
                     <Grid container spacing={2}>
@@ -720,7 +720,7 @@ export default function SalesPage() {
                           <Grid item xs={6} sm={3.5}>
                             <TextField
                               select
-                              label="Freight Settlement"
+                              label="Payment Status"
                               value={form.transport_payment_status}
                               onChange={(e) => setForm({ ...form, transport_payment_status: e.target.value })}
                               sx={{ bgcolor: 'background.paper' }}
@@ -733,7 +733,7 @@ export default function SalesPage() {
                           {form.transport_payment_status === 'PARTIAL' && (
                             <Grid item xs={12} sm={4}>
                               <TextField
-                                label="Freight Paid Now (₹)"
+                                label="Transport Paid Now (₹)"
                                 type="number"
                                 inputProps={{ step: '0.01', min: '0' }}
                                 value={form.transport_paid_amount}
@@ -974,7 +974,7 @@ export default function SalesPage() {
                     </Typography>
                     {Number(viewModal.data.transport_cost) > 0 && (
                       <Typography variant="body2">
-                        <strong>Freight Cost:</strong> {formatCurrency(viewModal.data.transport_cost)} ({viewModal.data.transport_payment_status})
+                        <strong>Transport Cost:</strong> {formatCurrency(viewModal.data.transport_cost)} ({viewModal.data.transport_payment_status})
                       </Typography>
                     )}
                     <Box sx={{ mt: 0.5 }}>

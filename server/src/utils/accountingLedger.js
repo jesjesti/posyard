@@ -231,7 +231,7 @@ async function buildIntegratedLedger(req, { from = '', to = '' } = {}) {
       const fLines = [
         {
           side: 'Dr',
-          account: 'Freight & Transport Expense',
+          account: 'Transport / Delivery Expense',
           group: 'Direct Expenses',
           amount: freightCost,
         },
@@ -259,8 +259,8 @@ async function buildIntegratedLedger(req, { from = '', to = '' } = {}) {
         party_name: s.linked_vehicle_number || 'Transport Vehicle',
         yard_name: s.yard_name,
         payment_mode: fPaid > 0 ? 'CASH' : 'CREDIT',
-        category: 'Freight / Transport',
-        narration: `Freight for invoice ${s.invoice_number} (${s.transport_payment_status})`,
+        category: 'Transport / Delivery',
+        narration: `Transport charge for invoice ${s.invoice_number} (${s.transport_payment_status})`,
         total_amount: freightCost,
         pay_in: 0,
         pay_out: fPaid,
@@ -409,7 +409,7 @@ async function buildIntegratedLedger(req, { from = '', to = '' } = {}) {
       yard_name: tvp.org_name,
       payment_mode: tvp.payment_mode,
       category: 'Vehicle Payout',
-      narration: tvp.notes || 'Freight payout to linked vehicle',
+      narration: tvp.notes || 'Transport payout to linked vehicle',
       total_amount: amt,
       pay_in: 0,
       pay_out: amt,

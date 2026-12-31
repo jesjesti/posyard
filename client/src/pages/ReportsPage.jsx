@@ -77,7 +77,7 @@ const REPORT_CATALOG = [
     id: 'sales',
     group: 'Sales & Profit',
     title: 'Sales & Billing',
-    description: 'All retail invoices with items, GST bill flag, paid, credit balance, and freight cost.',
+    description: 'All retail invoices with items, GST bill flag, paid, credit balance, and transport cost.',
     endpoint: '/api/reports/sales/pdf',
     icon: <PointOfSaleRoundedIcon fontSize="small" />,
     showDate: true,
@@ -165,7 +165,7 @@ const REPORT_CATALOG = [
     id: 'vehicles',
     group: 'Accounts & Parties',
     title: 'Transport Vehicles',
-    description: 'Linked vehicles and drivers with total trips, freight earned, payouts, and balance due.',
+    description: 'Linked vehicles and drivers with total trips, transport earned, payouts, and balance due.',
     endpoint: '/api/reports/vehicles/pdf',
     icon: <DirectionsCarFilledRoundedIcon fontSize="small" />,
     showDate: false,
@@ -198,7 +198,7 @@ const REPORT_CATALOG = [
     id: 'pnl',
     group: 'Sales & Profit',
     title: 'Profit & Loss Statement',
-    description: 'Formal P&L audit summary: Revenue, COGS, Gross Profit, Freight, Operating Expenses, Write-offs & Net Profit.',
+    description: 'Formal P&L audit summary: Revenue, COGS, Gross Profit, Transport, Operating Expenses, Write-offs & Net Profit.',
     endpoint: '/api/reports/pnl/pdf',
     icon: <TrendingUpRoundedIcon fontSize="small" />,
     showDate: true,
@@ -496,7 +496,7 @@ export default function ReportsPage() {
                       <MenuItem value="ALL">All Payments & Settlements</MenuItem>
                       <MenuItem value="VENDOR">Vendor Payouts Only</MenuItem>
                       <MenuItem value="CUSTOMER">Customer Settlements Only</MenuItem>
-                      <MenuItem value="VEHICLE">Vehicle Freight Payouts Only</MenuItem>
+                      <MenuItem value="VEHICLE">Vehicle Transport Payouts Only</MenuItem>
                     </TextField>
                   </Grid>
                 )}

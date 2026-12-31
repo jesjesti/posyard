@@ -363,7 +363,7 @@ router.get(
 
     streamTabularReportPdf(res, {
       filename: 'transport-vehicles-report',
-      title: 'Transport Vehicles & Freight Report',
+      title: 'Transport Vehicles Report',
       businessName: req.user.business_name,
       subtitle: scopeLabel,
       filterSummary: filters,
@@ -372,7 +372,7 @@ router.get(
         { key: 'vehicle_type', label: 'Type', weight: 1.1 },
         { key: 'driver', label: 'Driver / Phone', weight: 2.0 },
         { key: 'trip_count', label: 'Trips', weight: 0.8, align: 'center' },
-        { key: 'freight_fmt', label: 'Freight Earned', weight: 1.4, align: 'right' },
+        { key: 'freight_fmt', label: 'Transport Earned', weight: 1.4, align: 'right' },
         { key: 'paid_fmt', label: 'Paid', weight: 1.4, align: 'right' },
         { key: 'due_fmt', label: 'Balance Due', weight: 1.4, align: 'right' },
       ],
@@ -386,7 +386,7 @@ router.get(
         due_fmt: money(r.balance_due),
       })),
       totals: [
-        { label: 'Total Freight Earned', value: money(totalFreight) },
+        { label: 'Total Transport Earned', value: money(totalFreight) },
         { label: 'Total Paid', value: money(totalPaid), color: '#15803D' },
         { label: 'Total Balance Due', value: money(totalDue), color: '#B91C1C' },
       ],
@@ -619,7 +619,7 @@ router.get(
         { label: 'Total Sales Value', value: money(totalSales), color: '#1E3A5F' },
         { label: 'Paid on Bills', value: money(totalPaid), color: '#15803D' },
         { label: 'Credit Balance', value: money(totalCredit), color: '#B91C1C' },
-        { label: 'Freight Charges', value: money(totalFreight) },
+        { label: 'Transport Charges', value: money(totalFreight) },
       ],
     });
   })
@@ -1059,12 +1059,12 @@ router.get(
         { key: 'ref', label: 'Invoice / Ref #', weight: 1.3 },
         { key: 'yard', label: 'Yard / Paid By', weight: 1.5 },
         { key: 'details', label: 'Customer / Mode / Notes', weight: 2.3 },
-        { key: 'freight', label: 'Freight', weight: 1.2, align: 'right' },
+        { key: 'freight', label: 'Transport Cost', weight: 1.2, align: 'right' },
         { key: 'paid', label: 'Paid', weight: 1.2, align: 'right' },
       ],
       rows,
       totals: [
-        { label: 'Total Freight', value: money(totalFreight) },
+        { label: 'Total Transport', value: money(totalFreight) },
         { label: 'Paid on Trip', value: money(totalUpfront) },
         { label: 'Later Payouts', value: money(totalSettlements), color: '#15803D' },
         { label: 'Balance Due', value: money(totalFreight - totalUpfront - totalSettlements), color: '#B91C1C' },
@@ -1651,7 +1651,7 @@ router.get(
         { section: 'Trading Income', head: 'Sales Revenue (Cash + Credit)', amount: money(salesRev) },
         { section: 'Cost of Goods', head: 'Less: Cost of Goods Sold (COGS)', amount: `- ${money(cogs)}` },
         { section: 'Gross Result', head: 'Gross Profit', amount: money(grossProfit) },
-        { section: 'Direct Expense', head: 'Less: Freight & Transport Expenses', amount: `- ${money(freight)}` },
+        { section: 'Direct Expense', head: 'Less: Transport / Delivery Expenses', amount: `- ${money(freight)}` },
         { section: 'Indirect Expense', head: 'Less: Operating / Petty Cash Expenses', amount: `- ${money(opExp)}` },
         { section: 'Indirect Income', head: 'Add: Vendor Discounts / Write-offs', amount: `+ ${money(writeOffInc)}` },
         { section: 'Indirect Income', head: 'Add: Other Daybook Income', amount: `+ ${money(otherInc)}` },

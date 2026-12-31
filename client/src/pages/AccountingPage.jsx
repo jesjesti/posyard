@@ -103,7 +103,7 @@ const VOUCHER_COLORS = {
 
 const SOURCE_LABELS = {
   SALE: 'Sales',
-  FREIGHT: 'Vehicle Freight',
+  FREIGHT: 'Vehicle Transport',
   PURCHASE: 'Purchase PO',
   CUSTOMER_PAYMENT: 'Customer Settlement',
   VENDOR_PAYMENT: 'Vendor Payout',
@@ -604,7 +604,7 @@ export default function AccountingPage() {
                         { label: '  └ Credit Portion (Receivable)', val: overview.pnl.credit_sales, muted: true },
                         { label: 'Less: Cost of Goods Sold (COGS)', val: -overview.pnl.cogs },
                         { label: 'Gross Profit', val: overview.pnl.gross_profit, bold: true, divider: true, color: 'primary.main' },
-                        { label: 'Less: Freight / Transport Expense', val: -overview.pnl.freight_expenses },
+                        { label: 'Less: Transport / Delivery Expense', val: -overview.pnl.freight_expenses },
                         { label: 'Less: Operating / Petty Expenses', val: -overview.pnl.operating_expenses },
                         { label: 'Add: Vendor Discounts / Write-offs', val: overview.pnl.vendor_discounts, color: 'info.main' },
                         { label: 'Add: Other Daybook Income', val: overview.pnl.other_income, color: 'success.main' },

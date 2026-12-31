@@ -69,7 +69,7 @@ router.get(
       }
 
       if (v.source_type === 'FREIGHT' && v.expense_amt > 0) {
-        byExpenseCategory.set('Freight / Transport', (byExpenseCategory.get('Freight / Transport') || 0) + v.expense_amt);
+        byExpenseCategory.set('Transport / Delivery', (byExpenseCategory.get('Transport / Delivery') || 0) + v.expense_amt);
       }
 
       // Daily cash flow series
