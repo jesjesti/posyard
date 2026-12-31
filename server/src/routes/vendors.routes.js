@@ -155,18 +155,30 @@ router.get(
   asyncHandler(async (req, res) => {
     const vendorId = Number(req.params.id);
     const scope = getReadTenantScope(req, 'tenant_id');
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
     const pool = getPool();
 
     const [vendors] = await pool.query(`SELECT * FROM vendors WHERE id = ? AND is_deleted = 0`, [vendorId]);
     if (!vendors.length) throw new HttpError(404, 'Vendor not found.');
 
+    const payWhere = ['vp.vendor_id = ?', 'vp.is_deleted = 0', getReadTenantScope(req, 'vp.tenant_id').clause];
+    const payParams = [vendorId, ...scope.params];
+    if (from) { payWhere.push('vp.payment_date >= ?'); payParams.push(from); }
+    if (to) { payWhere.push('vp.payment_date <= ?'); payParams.push(to); }
+
+    const poWhere = ['po.vendor_id = ?', 'po.is_deleted = 0', getReadTenantScope(req, 'po.tenant_id').clause];
+    const poParams = [vendorId, ...scope.params];
+    if (from) { poWhere.push('po.order_date >= ?'); poParams.push(from); }
+    if (to) { poWhere.push('po.order_date <= ?'); poParams.push(to); }
+
     const [payments] = await pool.query(
       `SELECT vp.*, COALESCE(u.business_name, 'Head Office') AS paid_by_label
        FROM vendor_payments vp
        LEFT JOIN users u ON u.id = vp.tenant_id
-       WHERE vp.vendor_id = ? AND vp.is_deleted = 0 AND ${getReadTenantScope(req, 'vp.tenant_id').clause}
+       WHERE ${payWhere.join(' AND ')}
        ORDER BY vp.payment_date DESC, vp.id DESC`,
-      [vendorId, ...scope.params]
+      payParams
     );
 
     const [purchases] = await pool.query(
@@ -174,9 +186,9 @@ router.get(
               u.business_name AS tenant_name
        FROM purchase_orders po
        JOIN users u ON u.id = po.tenant_id
-       WHERE po.vendor_id = ? AND po.is_deleted = 0 AND ${getReadTenantScope(req, 'po.tenant_id').clause}
+       WHERE ${poWhere.join(' AND ')}
        ORDER BY po.order_date DESC, po.id DESC`,
-      [vendorId, ...scope.params]
+      poParams
     );
 
     const totalPurchased = purchases

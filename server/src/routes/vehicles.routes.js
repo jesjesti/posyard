@@ -148,10 +148,22 @@ router.get(
   asyncHandler(async (req, res) => {
     const id = Number(req.params.id);
     const scope = getReadTenantScope(req, 'tenant_id');
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
     const pool = getPool();
 
     const [vehicles] = await pool.query(`SELECT * FROM transport_vehicles WHERE id = ? AND is_deleted = 0`, [id]);
     if (!vehicles.length) throw new HttpError(404, 'Transport vehicle not found.');
+
+    const tWhere = ['s.transport_vehicle_id = ?', 's.is_deleted = 0', getReadTenantScope(req, 's.tenant_id').clause];
+    const tParams = [id, ...scope.params];
+    if (from) { tWhere.push('s.sale_date >= ?'); tParams.push(from); }
+    if (to) { tWhere.push('s.sale_date <= ?'); tParams.push(to); }
+
+    const vpWhere = ['vp.vehicle_id = ?', 'vp.is_deleted = 0', getReadTenantScope(req, 'vp.tenant_id').clause];
+    const vpParams = [id, ...scope.params];
+    if (from) { vpWhere.push('vp.payment_date >= ?'); vpParams.push(from); }
+    if (to) { vpWhere.push('vp.payment_date <= ?'); vpParams.push(to); }
 
     const [trips] = await pool.query(
       `SELECT s.id, s.invoice_number, s.sale_date, s.customer_name, s.transport_cost,
@@ -159,18 +171,18 @@ router.get(
               u.business_name AS tenant_name
        FROM sales s
        JOIN users u ON u.id = s.tenant_id
-       WHERE s.transport_vehicle_id = ? AND s.is_deleted = 0 AND ${getReadTenantScope(req, 's.tenant_id').clause}
+       WHERE ${tWhere.join(' AND ')}
        ORDER BY s.sale_date DESC, s.id DESC`,
-      [id, ...scope.params]
+      tParams
     );
 
     const [payments] = await pool.query(
       `SELECT vp.*, COALESCE(u.business_name, 'Head Office') AS paid_by_label
        FROM vehicle_payments vp
        LEFT JOIN users u ON u.id = vp.tenant_id
-       WHERE vp.vehicle_id = ? AND vp.is_deleted = 0 AND ${getReadTenantScope(req, 'vp.tenant_id').clause}
+       WHERE ${vpWhere.join(' AND ')}
        ORDER BY vp.payment_date DESC, vp.id DESC`,
-      [id, ...scope.params]
+      vpParams
     );
 
     const completedTrips = trips.filter((t) => t.status === 'COMPLETED');

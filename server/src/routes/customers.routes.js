@@ -171,28 +171,40 @@ router.get(
   asyncHandler(async (req, res) => {
     const customerId = Number(req.params.id);
     const scope = getReadTenantScope(req, 'tenant_id');
+    const from = typeof req.query.from === 'string' && req.query.from ? req.query.from.slice(0, 10) : '';
+    const to = typeof req.query.to === 'string' && req.query.to ? req.query.to.slice(0, 10) : '';
     const pool = getPool();
 
     const [customers] = await pool.query(`SELECT * FROM customers WHERE id = ? AND is_deleted = 0`, [customerId]);
     if (!customers.length) throw new HttpError(404, 'Customer not found.');
+
+    const sWhere = ['s.customer_id = ?', 's.is_deleted = 0', getReadTenantScope(req, 's.tenant_id').clause];
+    const sParams = [customerId, ...scope.params];
+    if (from) { sWhere.push('s.sale_date >= ?'); sParams.push(from); }
+    if (to) { sWhere.push('s.sale_date <= ?'); sParams.push(to); }
+
+    const cpWhere = ['cp.customer_id = ?', 'cp.is_deleted = 0', getReadTenantScope(req, 'cp.tenant_id').clause];
+    const cpParams = [customerId, ...scope.params];
+    if (from) { cpWhere.push('cp.payment_date >= ?'); cpParams.push(from); }
+    if (to) { cpWhere.push('cp.payment_date <= ?'); cpParams.push(to); }
 
     const [sales] = await pool.query(
       `SELECT s.id, s.invoice_number, s.sale_date, s.final_amount, s.paid_amount, s.balance_amount,
               s.payment_mode, s.payment_status, s.is_gst_applied, s.status, u.business_name AS tenant_name
        FROM sales s
        JOIN users u ON u.id = s.tenant_id
-       WHERE s.customer_id = ? AND s.is_deleted = 0 AND ${getReadTenantScope(req, 's.tenant_id').clause}
+       WHERE ${sWhere.join(' AND ')}
        ORDER BY s.sale_date DESC, s.id DESC`,
-      [customerId, ...scope.params]
+      sParams
     );
 
     const [payments] = await pool.query(
       `SELECT cp.*, COALESCE(u.business_name, 'Head Office') AS received_by_label
        FROM customer_payments cp
        LEFT JOIN users u ON u.id = cp.tenant_id
-       WHERE cp.customer_id = ? AND cp.is_deleted = 0 AND ${getReadTenantScope(req, 'cp.tenant_id').clause}
+       WHERE ${cpWhere.join(' AND ')}
        ORDER BY cp.payment_date DESC, cp.id DESC`,
-      [customerId, ...scope.params]
+      cpParams
     );
 
     const completedSales = sales.filter((s) => s.status === 'COMPLETED');

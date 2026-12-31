@@ -84,6 +84,8 @@ export default function VehiclesPage() {
   const [deletePayConfirm, setDeletePayConfirm] = useState({ open: false, payment: null, loading: false });
   const [printOpen, setPrintOpen] = useState(false);
   const [ledgerPrintOpen, setLedgerPrintOpen] = useState(false);
+  const [ledgerFrom, setLedgerFrom] = useState('');
+  const [ledgerTo, setLedgerTo] = useState('');
 
   const loadVehicles = useCallback(async () => {
     setLoading(true);
@@ -197,11 +199,13 @@ export default function VehiclesPage() {
     }
   };
 
-  const openLedger = async (vehicle) => {
-    setLedgerModal({ open: true, data: null, loading: true, tab: 0 });
+  const openLedger = async (vehicle, f = ledgerFrom, t = ledgerTo) => {
+    setLedgerModal((prev) => ({ open: true, data: prev.data, loading: true, tab: prev.open && prev.data?.vehicle?.id === vehicle.id ? prev.tab : 0 }));
     try {
-      const { data } = await api.get(`/vehicles/${vehicle.id}/ledger`, { params: tenantParams });
-      setLedgerModal({ open: true, data, loading: false, tab: 0 });
+      const { data } = await api.get(`/vehicles/${vehicle.id}/ledger`, {
+        params: { ...tenantParams, from: f || undefined, to: t || undefined },
+      });
+      setLedgerModal((prev) => ({ open: true, data, loading: false, tab: prev.tab }));
     } catch (err) {
       showError(getErrorMessage(err));
       setLedgerModal({ open: false, data: null, loading: false, tab: 0 });
@@ -372,7 +376,7 @@ export default function VehiclesPage() {
                           Pay
                         </Button>
                         <Tooltip title="Trips & Payout History">
-                          <IconButton size="small" color="primary" onClick={() => openLedger(v)}>
+                          <IconButton size="small" color="primary" onClick={() => { setLedgerFrom(''); setLedgerTo(''); openLedger(v, '', ''); }}>
                             <HistoryRoundedIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
@@ -588,6 +592,23 @@ export default function VehiclesPage() {
             <Typography color="text.secondary">Loading history...</Typography>
           ) : (
             <>
+              <Paper variant="outlined" sx={{ p: 1.5, mb: 2, bgcolor: 'background.toolbar' }}>
+                <Stack direction="row" spacing={1.25} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <Typography variant="caption" fontWeight={700} color="text.secondary">
+                    FILTER DATES:
+                  </Typography>
+                  <DateRangeFields
+                    from={ledgerFrom}
+                    to={ledgerTo}
+                    onChange={(f, t) => {
+                      setLedgerFrom(f);
+                      setLedgerTo(t);
+                      openLedger(ledgerModal.data.vehicle, f, t);
+                    }}
+                  />
+                </Stack>
+              </Paper>
+
               <Grid container spacing={2} sx={{ mb: 2 }}>
                 <Grid item xs={6} sm={3}>
                   <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center' }}>
@@ -781,7 +802,7 @@ export default function VehiclesPage() {
           title={`Print Ledger — ${ledgerModal.data.vehicle.vehicle_number}`}
           endpoint={`/api/reports/vehicles/${ledgerModal.data.vehicle.id}/ledger/pdf`}
           showDateRange
-          initialFilters={{ section: 'ALL', paymentMode: '' }}
+          initialFilters={{ section: 'ALL', paymentMode: '', from: ledgerFrom, to: ledgerTo }}
           fields={[
             {
               name: 'section',

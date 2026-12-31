@@ -86,6 +86,8 @@ export default function VendorsPage() {
   const [deletePayConfirm, setDeletePayConfirm] = useState({ open: false, payment: null, loading: false });
   const [printOpen, setPrintOpen] = useState(false);
   const [ledgerPrintOpen, setLedgerPrintOpen] = useState(false);
+  const [ledgerFrom, setLedgerFrom] = useState('');
+  const [ledgerTo, setLedgerTo] = useState('');
 
   const loadVendors = useCallback(async () => {
     setLoading(true);
@@ -202,11 +204,13 @@ export default function VendorsPage() {
     }
   };
 
-  const openLedger = async (vendor) => {
-    setLedgerModal({ open: true, data: null, loading: true, tab: 0 });
+  const openLedger = async (vendor, f = ledgerFrom, t = ledgerTo) => {
+    setLedgerModal((prev) => ({ open: true, data: prev.data, loading: true, tab: prev.open && prev.data?.vendor?.id === vendor.id ? prev.tab : 0 }));
     try {
-      const { data } = await api.get(`/vendors/${vendor.id}/ledger`, { params: tenantParams });
-      setLedgerModal({ open: true, data, loading: false, tab: 0 });
+      const { data } = await api.get(`/vendors/${vendor.id}/ledger`, {
+        params: { ...tenantParams, from: f || undefined, to: t || undefined },
+      });
+      setLedgerModal((prev) => ({ open: true, data, loading: false, tab: prev.tab }));
     } catch (err) {
       showError(getErrorMessage(err));
       setLedgerModal({ open: false, data: null, loading: false, tab: 0 });
@@ -379,7 +383,7 @@ export default function VendorsPage() {
                           Pay
                         </Button>
                         <Tooltip title="Payout & PO History">
-                          <IconButton size="small" color="primary" onClick={() => openLedger(v)}>
+                          <IconButton size="small" color="primary" onClick={() => { setLedgerFrom(''); setLedgerTo(''); openLedger(v, '', ''); }}>
                             <HistoryRoundedIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
@@ -609,6 +613,23 @@ export default function VendorsPage() {
             <Typography color="text.secondary">Loading history...</Typography>
           ) : (
             <>
+              <Paper variant="outlined" sx={{ p: 1.5, mb: 2, bgcolor: 'background.toolbar' }}>
+                <Stack direction="row" spacing={1.25} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <Typography variant="caption" fontWeight={700} color="text.secondary">
+                    FILTER DATES:
+                  </Typography>
+                  <DateRangeFields
+                    from={ledgerFrom}
+                    to={ledgerTo}
+                    onChange={(f, t) => {
+                      setLedgerFrom(f);
+                      setLedgerTo(t);
+                      openLedger(ledgerModal.data.vendor, f, t);
+                    }}
+                  />
+                </Stack>
+              </Paper>
+
               <Grid container spacing={2} sx={{ mb: 2 }}>
                 <Grid item xs={6} sm={3}>
                   <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center' }}>
@@ -797,7 +818,7 @@ export default function VendorsPage() {
           title={`Print Ledger — ${ledgerModal.data.vendor.name}`}
           endpoint={`/api/reports/vendors/${ledgerModal.data.vendor.id}/ledger/pdf`}
           showDateRange
-          initialFilters={{ section: 'ALL', paymentMode: '' }}
+          initialFilters={{ section: 'ALL', paymentMode: '', from: ledgerFrom, to: ledgerTo }}
           fields={[
             {
               name: 'section',
