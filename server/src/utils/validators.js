@@ -64,8 +64,8 @@ function generateDocNumber(prefix) {
   return `${prefix}-${y}${m}${d}-${rand}`;
 }
 
-const PAYMENT_MODES = ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'CARD', 'CREDIT', 'OTHER'];
-const NON_CREDIT_PAYMENT_MODES = ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'CARD', 'OTHER'];
+const PAYMENT_MODES = ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'CARD', 'OTHER'];
+const SALE_PAYMENT_MODES = ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'CARD', 'CREDIT', 'OTHER'];
 const CUSTOMER_TYPES = ['WALK_IN', 'REGISTERED', 'DRIVER'];
 
 module.exports = {
@@ -77,6 +77,7 @@ module.exports = {
   parseDateOrToday,
   generateDocNumber,
   PAYMENT_MODES,
-  NON_CREDIT_PAYMENT_MODES,
+  NON_CREDIT_PAYMENT_MODES: PAYMENT_MODES,
+  SALE_PAYMENT_MODES,
   CUSTOMER_TYPES,
 };

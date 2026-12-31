@@ -20,7 +20,7 @@ import {
 import PointOfSaleRoundedIcon from '@mui/icons-material/PointOfSaleRounded';
 import ReceiptLongRoundedIcon from '@mui/icons-material/ReceiptLongRounded';
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
-import AccountBalanceWalletRoundedIcon from '@mui/icons-material/AccountBalanceWalletRounded';
+import DirectionsCarFilledRoundedIcon from '@mui/icons-material/DirectionsCarFilledRounded';
 import TrendingUpRoundedIcon from '@mui/icons-material/TrendingUpRounded';
 import LocalShippingRoundedIcon from '@mui/icons-material/LocalShippingRounded';
 import PeopleAltRoundedIcon from '@mui/icons-material/PeopleAltRounded';
@@ -97,7 +97,7 @@ export default function DashboardPage() {
     <Box>
       <PageHeader
         title={`Welcome, ${user?.name || 'User'}`}
-        subtitle="Quick overview of today's yard sales, purchases, credit balances, and stock alerts."
+        subtitle="Quick overview of today's sales, credit balances, vendor payouts, transport dues, and yard stock alerts."
         extra={
           <Button variant="outlined" startIcon={<ReceiptLongRoundedIcon />} onClick={() => navigate('/purchases')}>
             New Purchase Order
@@ -132,7 +132,7 @@ export default function DashboardPage() {
               <StatCard
                 label="Customer Credit Due"
                 value={formatCurrency(data.kpis.customerReceivable)}
-                helper="Pending to collect from customers"
+                helper="Pending to collect"
                 icon={<PeopleAltRoundedIcon />}
                 accent={{ bg: '#FEF3C7', fg: '#B45309' }}
               />
@@ -141,24 +141,23 @@ export default function DashboardPage() {
               <StatCard
                 label="Vendor Balance Due"
                 value={formatCurrency(data.kpis.vendorPayable)}
-                helper="Pending to pay suppliers"
+                helper="After payouts & write-offs"
                 icon={<LocalShippingRoundedIcon />}
                 accent={{ bg: '#FEE2E2', fg: '#B91C1C' }}
               />
             </Grid>
             <Grid item xs={12} sm={6} lg={3}>
               <StatCard
-                label="Today's Daybook"
-                value={formatCurrency(data.kpis.creditToday - data.kpis.debitToday)}
-                helper={`In: ${formatCurrency(data.kpis.creditToday)} | Out: ${formatCurrency(data.kpis.debitToday)}`}
-                icon={<AccountBalanceWalletRoundedIcon />}
+                label="Transport Vehicle Due"
+                value={formatCurrency(data.kpis.transportPayable)}
+                helper="Pending freight payouts"
+                icon={<DirectionsCarFilledRoundedIcon />}
                 accent={{ bg: '#E0F2FE', fg: '#0369A1' }}
               />
             </Grid>
           </Grid>
 
           <Grid container spacing={2.5}>
-            {/* Recent Sales */}
             <Grid item xs={12} lg={7}>
               <Card sx={{ height: '100%' }}>
                 <CardContent sx={{ p: 0 }}>
@@ -170,7 +169,7 @@ export default function DashboardPage() {
                   </Stack>
                   {data.recentSales.length === 0 ? (
                     <Box sx={{ px: 2.5, pb: 3 }}>
-                      <Alert severity="info">No sales recorded yet. Click "New Sale Bill" to create your first invoice.</Alert>
+                      <Alert severity="info">No sales recorded yet.</Alert>
                     </Box>
                   ) : (
                     <Table size="small">
@@ -206,7 +205,6 @@ export default function DashboardPage() {
               </Card>
             </Grid>
 
-            {/* Low Stock Alerts */}
             <Grid item xs={12} lg={5}>
               <Card sx={{ height: '100%' }}>
                 <CardContent sx={{ p: 0 }}>
@@ -233,13 +231,13 @@ export default function DashboardPage() {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {data.lowStockProducts.map((p) => (
-                          <TableRow key={p.id} hover>
+                        {data.lowStockProducts.map((p, i) => (
+                          <TableRow key={`${p.id}-${p.tenant_name || i}`} hover>
                             <TableCell>
                               <Typography variant="body2" fontWeight={600}>
                                 {p.name}
                               </Typography>
-                              {showTenantColumn && (
+                              {showTenantColumn && p.tenant_name && (
                                 <Typography variant="caption" color="text.secondary">
                                   {p.tenant_name}
                                 </Typography>
@@ -262,7 +260,6 @@ export default function DashboardPage() {
               </Card>
             </Grid>
 
-            {/* Recent Purchase Orders */}
             <Grid item xs={12}>
               <Card>
                 <CardContent sx={{ p: 0 }}>

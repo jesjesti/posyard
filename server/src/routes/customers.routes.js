@@ -2,13 +2,13 @@ const express = require('express');
 const { getPool } = require('../config/db');
 const { requireAuth } = require('../middleware/auth');
 const { asyncHandler, HttpError } = require('../middleware/errorHandler');
-const { getReadTenantScope, getWriteTenantId, getRecordTenantGuard } = require('../utils/tenant');
+const { getReadTenantScope, resolvePaymentTenantId } = require('../utils/tenant');
 const {
   requireText,
   optionalText,
   parseNumber,
   parseDateOrToday,
-  NON_CREDIT_PAYMENT_MODES,
+  PAYMENT_MODES,
   CUSTOMER_TYPES,
   round2,
 } = require('../utils/validators');
@@ -16,17 +16,17 @@ const {
 const router = express.Router();
 router.use(requireAuth);
 
-// GET /api/customers - list customers with billed, upfront paid, settlement paid, and credit balance
+// GET /api/customers - common customers with yard-scoped OR consolidated credit balances
 router.get(
   '/',
   asyncHandler(async (req, res) => {
     const pool = getPool();
-    const scope = getReadTenantScope(req, 'c.tenant_id');
+    const scope = getReadTenantScope(req, 'tenant_id');
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const customerType = typeof req.query.type === 'string' ? req.query.type.trim().toUpperCase() : '';
 
-    const where = [scope.clause];
-    const params = [...scope.params];
+    const where = ['c.is_deleted = 0'];
+    const params = [];
 
     if (search) {
       where.push(`(c.name LIKE ? OR c.phone LIKE ? OR c.company_name LIKE ? OR c.vehicle_number LIKE ?)`);
@@ -38,10 +38,15 @@ router.get(
       params.push(customerType);
     }
 
+    const salesWhere = scope.isAllTenants
+      ? 'is_deleted = 0 AND status = "COMPLETED" AND customer_id IS NOT NULL'
+      : 'is_deleted = 0 AND status = "COMPLETED" AND customer_id IS NOT NULL AND tenant_id = ?';
+    const cpWhere = scope.isAllTenants ? 'is_deleted = 0' : 'is_deleted = 0 AND tenant_id = ?';
+    const subParams = scope.isAllTenants ? [] : [scope.tenantId, scope.tenantId];
+
     const [rows] = await pool.query(
       `SELECT
-         c.*,
-         u.business_name AS tenant_name,
+         c.id, c.name, c.customer_type, c.company_name, c.phone, c.email, c.address, c.vehicle_number, c.notes, c.is_active, c.created_at,
          COALESCE(s_agg.total_billed, 0) AS total_billed,
          COALESCE(s_agg.total_upfront_paid, 0) AS total_upfront_paid,
          COALESCE(s_agg.sale_count, 0) AS sale_count,
@@ -50,32 +55,31 @@ router.get(
          (COALESCE(s_agg.total_upfront_paid, 0) + COALESCE(cp_agg.total_settlement_paid, 0)) AS total_paid,
          (COALESCE(s_agg.total_billed, 0) - COALESCE(s_agg.total_upfront_paid, 0) - COALESCE(cp_agg.total_settlement_paid, 0)) AS credit_balance
        FROM customers c
-       JOIN users u ON u.id = c.tenant_id
        LEFT JOIN (
          SELECT customer_id, SUM(final_amount) AS total_billed, SUM(paid_amount) AS total_upfront_paid, COUNT(*) AS sale_count
          FROM sales
-         WHERE status = 'COMPLETED' AND customer_id IS NOT NULL
+         WHERE ${salesWhere}
          GROUP BY customer_id
        ) s_agg ON s_agg.customer_id = c.id
        LEFT JOIN (
          SELECT customer_id, SUM(amount) AS total_settlement_paid, COUNT(*) AS payment_count
          FROM customer_payments
+         WHERE ${cpWhere}
          GROUP BY customer_id
        ) cp_agg ON cp_agg.customer_id = c.id
        WHERE ${where.join(' AND ')}
        ORDER BY c.name ASC`,
-      params
+      [...subParams, ...params]
     );
 
     res.json({ customers: rows });
   })
 );
 
-// POST /api/customers
+// POST /api/customers (Common across all yards)
 router.post(
   '/',
   asyncHandler(async (req, res) => {
-    const tenantId = getWriteTenantId(req);
     const name = requireText(req.body.name, 'Customer name', 180);
     const customerType = String(req.body.customer_type || 'WALK_IN').toUpperCase();
     if (!CUSTOMER_TYPES.includes(customerType)) {
@@ -85,16 +89,15 @@ router.post(
     const phone = optionalText(req.body.phone, 40);
     const email = optionalText(req.body.email, 190);
     const address = optionalText(req.body.address, 500);
-    const gstNumber = optionalText(req.body.gst_number, 40);
     const vehicleNumber = optionalText(req.body.vehicle_number, 60);
     const notes = optionalText(req.body.notes, 1000);
 
     const pool = getPool();
     const [result] = await pool.query(
       `INSERT INTO customers
-       (tenant_id, name, customer_type, company_name, phone, email, address, gst_number, vehicle_number, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [tenantId, name, customerType, companyName, phone, email, address, gstNumber, vehicleNumber, notes]
+       (tenant_id, name, customer_type, company_name, phone, email, address, gst_number, vehicle_number, notes, is_deleted)
+       VALUES (NULL, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 0)`,
+      [name, customerType, companyName, phone, email, address, vehicleNumber, notes]
     );
 
     const [rows] = await pool.query(`SELECT * FROM customers WHERE id = ?`, [result.insertId]);
@@ -107,9 +110,8 @@ router.put(
   '/:id',
   asyncHandler(async (req, res) => {
     const customerId = Number(req.params.id);
-    const guard = getRecordTenantGuard(req, 'tenant_id');
     const pool = getPool();
-    const [existing] = await pool.query(`SELECT * FROM customers WHERE id = ? AND ${guard.clause}`, [customerId, ...guard.params]);
+    const [existing] = await pool.query(`SELECT * FROM customers WHERE id = ? AND is_deleted = 0`, [customerId]);
     if (!existing.length) throw new HttpError(404, 'Customer not found.');
 
     const name = requireText(req.body.name, 'Customer name', 180);
@@ -121,17 +123,14 @@ router.put(
     const phone = optionalText(req.body.phone, 40);
     const email = optionalText(req.body.email, 190);
     const address = optionalText(req.body.address, 500);
-    const gstNumber = optionalText(req.body.gst_number, 40);
     const vehicleNumber = optionalText(req.body.vehicle_number, 60);
     const notes = optionalText(req.body.notes, 1000);
-    const isActive = req.body.is_active === undefined ? existing[0].is_active : req.body.is_active ? 1 : 0;
 
     await pool.query(
       `UPDATE customers
-       SET name = ?, customer_type = ?, company_name = ?, phone = ?, email = ?, address = ?,
-           gst_number = ?, vehicle_number = ?, notes = ?, is_active = ?
-       WHERE id = ? AND ${guard.clause}`,
-      [name, customerType, companyName, phone, email, address, gstNumber, vehicleNumber, notes, isActive, customerId, ...guard.params]
+       SET name = ?, customer_type = ?, company_name = ?, phone = ?, email = ?, address = ?, vehicle_number = ?, notes = ?
+       WHERE id = ? AND is_deleted = 0`,
+      [name, customerType, companyName, phone, email, address, vehicleNumber, notes, customerId]
     );
 
     const [rows] = await pool.query(`SELECT * FROM customers WHERE id = ?`, [customerId]);
@@ -139,50 +138,49 @@ router.put(
   })
 );
 
-// DELETE /api/customers/:id
+// DELETE /api/customers/:id (Soft delete)
 router.delete(
   '/:id',
   asyncHandler(async (req, res) => {
     const customerId = Number(req.params.id);
-    const guard = getRecordTenantGuard(req, 'tenant_id');
     const pool = getPool();
-    const [result] = await pool.query(`DELETE FROM customers WHERE id = ? AND ${guard.clause}`, [customerId, ...guard.params]);
+    const [result] = await pool.query(
+      `UPDATE customers SET is_deleted = 1, is_active = 0, deleted_at = NOW(), deleted_by = ? WHERE id = ? AND is_deleted = 0`,
+      [req.user.id, customerId]
+    );
     if (result.affectedRows === 0) throw new HttpError(404, 'Customer not found.');
     res.json({ message: 'Customer deleted.' });
   })
 );
 
-// GET /api/customers/:id/ledger - credit sales + manual settlement history
+// GET /api/customers/:id/ledger
 router.get(
   '/:id/ledger',
   asyncHandler(async (req, res) => {
     const customerId = Number(req.params.id);
-    const cGuard = getRecordTenantGuard(req, 'c.tenant_id');
-    const guard = getRecordTenantGuard(req, 'tenant_id');
+    const scope = getReadTenantScope(req, 'tenant_id');
     const pool = getPool();
 
-    const [customers] = await pool.query(
-      `SELECT c.*, u.business_name AS tenant_name
-       FROM customers c
-       JOIN users u ON u.id = c.tenant_id
-       WHERE c.id = ? AND ${cGuard.clause}`,
-      [customerId, ...cGuard.params]
-    );
+    const [customers] = await pool.query(`SELECT * FROM customers WHERE id = ? AND is_deleted = 0`, [customerId]);
     if (!customers.length) throw new HttpError(404, 'Customer not found.');
 
     const [sales] = await pool.query(
-      `SELECT id, invoice_number, sale_date, final_amount, paid_amount, balance_amount, payment_mode, payment_status, is_gst_applied, status
-       FROM sales
-       WHERE customer_id = ? AND ${guard.clause}
-       ORDER BY sale_date DESC, id DESC`,
-      [customerId, ...guard.params]
+      `SELECT s.id, s.invoice_number, s.sale_date, s.final_amount, s.paid_amount, s.balance_amount,
+              s.payment_mode, s.payment_status, s.is_gst_applied, s.status, u.business_name AS tenant_name
+       FROM sales s
+       JOIN users u ON u.id = s.tenant_id
+       WHERE s.customer_id = ? AND s.is_deleted = 0 AND ${getReadTenantScope(req, 's.tenant_id').clause}
+       ORDER BY s.sale_date DESC, s.id DESC`,
+      [customerId, ...scope.params]
     );
 
     const [payments] = await pool.query(
-      `SELECT * FROM customer_payments
-       WHERE customer_id = ? AND ${guard.clause}
-       ORDER BY payment_date DESC, id DESC`,
-      [customerId, ...guard.params]
+      `SELECT cp.*, COALESCE(u.business_name, 'Head Office') AS received_by_label
+       FROM customer_payments cp
+       LEFT JOIN users u ON u.id = cp.tenant_id
+       WHERE cp.customer_id = ? AND cp.is_deleted = 0 AND ${getReadTenantScope(req, 'cp.tenant_id').clause}
+       ORDER BY cp.payment_date DESC, cp.id DESC`,
+      [customerId, ...scope.params]
     );
 
     const completedSales = sales.filter((s) => s.status === 'COMPLETED');
@@ -193,6 +191,7 @@ router.get(
 
     res.json({
       customer: customers[0],
+      scope_label: scope.isAllTenants ? 'All Yards (Consolidated)' : 'Selected Yard',
       summary: {
         total_billed: round2(totalBilled),
         total_upfront_paid: round2(totalUpfrontPaid),
@@ -206,41 +205,29 @@ router.get(
   })
 );
 
-// POST /api/customers/:id/payments - record manual single-time settlement payment
+// POST /api/customers/:id/payments
 router.post(
   '/:id/payments',
   asyncHandler(async (req, res) => {
     const customerId = Number(req.params.id);
-    const guard = getRecordTenantGuard(req, 'tenant_id');
     const pool = getPool();
-
-    const [customers] = await pool.query(`SELECT id, tenant_id FROM customers WHERE id = ? AND ${guard.clause}`, [
-      customerId,
-      ...guard.params,
-    ]);
+    const [customers] = await pool.query(`SELECT id FROM customers WHERE id = ? AND is_deleted = 0`, [customerId]);
     if (!customers.length) throw new HttpError(404, 'Customer not found.');
 
     const amount = round2(parseNumber(req.body.amount, 'Settlement amount', { min: 0.01 }));
     const paymentDate = parseDateOrToday(req.body.payment_date);
     const paymentMode = String(req.body.payment_mode || 'CASH').toUpperCase();
-    if (!NON_CREDIT_PAYMENT_MODES.includes(paymentMode)) {
+    if (!PAYMENT_MODES.includes(paymentMode)) {
       throw new HttpError(400, 'Invalid payment mode.');
     }
-    const saleId = req.body.sale_id ? Number(req.body.sale_id) : null;
-    if (saleId !== null) {
-      const [saleRows] = await pool.query(
-        `SELECT id FROM sales WHERE id = ? AND customer_id = ? AND tenant_id = ?`,
-        [saleId, customerId, customers[0].tenant_id]
-      );
-      if (!saleRows.length) throw new HttpError(400, 'Selected invoice does not belong to this customer.');
-    }
+    const tenantId = resolvePaymentTenantId(req);
     const referenceNo = optionalText(req.body.reference_no, 120);
     const notes = optionalText(req.body.notes, 1000);
 
     const [result] = await pool.query(
-      `INSERT INTO customer_payments (tenant_id, customer_id, sale_id, payment_date, amount, payment_mode, reference_no, notes, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [customers[0].tenant_id, customerId, saleId, paymentDate, amount, paymentMode, referenceNo, notes, req.user.id]
+      `INSERT INTO customer_payments (tenant_id, customer_id, sale_id, payment_date, amount, payment_mode, reference_no, notes, created_by, is_deleted)
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 0)`,
+      [tenantId, customerId, paymentDate, amount, paymentMode, referenceNo, notes, req.user.id]
     );
 
     const [rows] = await pool.query(`SELECT * FROM customer_payments WHERE id = ?`, [result.insertId]);
@@ -248,18 +235,56 @@ router.post(
   })
 );
 
-// DELETE /api/customers/payments/:paymentId
+// PUT /api/customers/payments/:paymentId - edit settlement payment
+router.put(
+  '/payments/:paymentId',
+  asyncHandler(async (req, res) => {
+    const paymentId = Number(req.params.paymentId);
+    const pool = getPool();
+    const [existing] = await pool.query(`SELECT * FROM customer_payments WHERE id = ? AND is_deleted = 0`, [paymentId]);
+    if (!existing.length) throw new HttpError(404, 'Settlement record not found.');
+    if (!req.user.is_super_admin && Number(existing[0].tenant_id) !== req.user.id) {
+      throw new HttpError(403, 'You can only edit settlements recorded by your yard.');
+    }
+
+    const amount = round2(parseNumber(req.body.amount, 'Settlement amount', { min: 0.01 }));
+    const paymentDate = parseDateOrToday(req.body.payment_date ?? existing[0].payment_date);
+    const paymentMode = String(req.body.payment_mode || existing[0].payment_mode).toUpperCase();
+    if (!PAYMENT_MODES.includes(paymentMode)) {
+      throw new HttpError(400, 'Invalid payment mode.');
+    }
+    const tenantId = req.user.is_super_admin ? resolvePaymentTenantId(req) : existing[0].tenant_id;
+    const referenceNo = optionalText(req.body.reference_no, 120);
+    const notes = optionalText(req.body.notes, 1000);
+
+    await pool.query(
+      `UPDATE customer_payments
+       SET tenant_id = ?, payment_date = ?, amount = ?, payment_mode = ?, reference_no = ?, notes = ?
+       WHERE id = ? AND is_deleted = 0`,
+      [tenantId, paymentDate, amount, paymentMode, referenceNo, notes, paymentId]
+    );
+
+    const [rows] = await pool.query(`SELECT * FROM customer_payments WHERE id = ?`, [paymentId]);
+    res.json({ payment: rows[0] });
+  })
+);
+
+// DELETE /api/customers/payments/:paymentId (Soft delete)
 router.delete(
   '/payments/:paymentId',
   asyncHandler(async (req, res) => {
     const paymentId = Number(req.params.paymentId);
-    const guard = getRecordTenantGuard(req, 'tenant_id');
     const pool = getPool();
-    const [result] = await pool.query(`DELETE FROM customer_payments WHERE id = ? AND ${guard.clause}`, [
-      paymentId,
-      ...guard.params,
-    ]);
-    if (result.affectedRows === 0) throw new HttpError(404, 'Settlement record not found.');
+    const [existing] = await pool.query(`SELECT tenant_id FROM customer_payments WHERE id = ? AND is_deleted = 0`, [paymentId]);
+    if (!existing.length) throw new HttpError(404, 'Settlement record not found.');
+    if (!req.user.is_super_admin && Number(existing[0].tenant_id) !== req.user.id) {
+      throw new HttpError(403, 'You can only delete settlements recorded by your yard.');
+    }
+
+    await pool.query(
+      `UPDATE customer_payments SET is_deleted = 1, deleted_at = NOW(), deleted_by = ? WHERE id = ?`,
+      [req.user.id, paymentId]
+    );
     res.json({ message: 'Settlement payment deleted.' });
   })
 );

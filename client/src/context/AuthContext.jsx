@@ -43,21 +43,13 @@ export function AuthProvider({ children }) {
     refreshMe();
   }, [refreshMe]);
 
-  const login = async (email, password) => {
-    const { data } = await api.post('/auth/login', { email, password });
+  const login = async (username, password) => {
+    const { data } = await api.post('/auth/login', { username, password });
     setUser(data.user);
     setSelectedTenantId('all');
     if (data.user?.is_super_admin) {
       await fetchTenants();
     }
-    return data.user;
-  };
-
-  const register = async (payload) => {
-    const { data } = await api.post('/auth/register', payload);
-    setUser(data.user);
-    setSelectedTenantId('all');
-    setTenants([]);
     return data.user;
   };
 
@@ -71,7 +63,9 @@ export function AuthProvider({ children }) {
     }
   };
 
-  // Query parameter helper for tenant-scoped API calls
+  // Only regular yard users (excludes Head Office / super admins)
+  const yards = tenants.filter((t) => !t.is_super_admin);
+
   const tenantParams = user?.is_super_admin && selectedTenantId !== 'all' ? { tenantId: selectedTenantId } : {};
 
   return (
@@ -80,12 +74,12 @@ export function AuthProvider({ children }) {
         user,
         loading,
         tenants,
+        yards,
         selectedTenantId,
         setSelectedTenantId,
         tenantParams,
         fetchTenants,
         login,
-        register,
         logout,
         refreshMe,
         isSuperAdmin: Boolean(user?.is_super_admin),

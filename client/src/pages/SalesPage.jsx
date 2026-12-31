@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Card,
+  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -12,7 +13,6 @@ import {
   FormControlLabel,
   Grid,
   IconButton,
-  InputAdornment,
   MenuItem,
   Paper,
   Stack,
@@ -24,15 +24,17 @@ import {
   TableHead,
   TableRow,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded';
 import PictureAsPdfRoundedIcon from '@mui/icons-material/PictureAsPdfRounded';
 import CancelRoundedIcon from '@mui/icons-material/CancelRounded';
+import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded';
 import api, { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -42,21 +44,24 @@ import {
   formatDate,
   formatQty,
   PAYMENT_MODE_LABELS,
+  PAYMENT_MODES,
   todayInput,
 } from '../utils/format';
 import PageHeader from '../components/PageHeader';
+import TableToolbar from '../components/TableToolbar';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
 
 const emptyItem = () => ({ product_id: '', quantity: '1', unit_price: '' });
 
 export default function SalesPage() {
-  const { tenantParams, selectedTenantId, showTenantColumn } = useAuth();
+  const { user, tenantParams, selectedTenantId, showTenantColumn, isSuperAdmin, yards } = useAuth();
   const { showSuccess, showError } = useToast();
 
   const [sales, setSales] = useState([]);
   const [products, setProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
+  const [vehicles, setVehicles] = useState([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
@@ -64,17 +69,21 @@ export default function SalesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
+    tenant_id: '',
     sale_date: todayInput(),
     customer_id: '',
     customer_name: 'Walk-in Customer',
     customer_type: 'WALK_IN',
     customer_phone: '',
-    customer_gst: '',
     vehicle_number: '',
+    transport_vehicle_id: '',
+    transport_cost: '',
+    transport_payment_status: 'CREDIT',
+    transport_paid_amount: '',
     is_gst_applied: false,
-    gst_rate: '18',
     discount_type: 'FLAT',
     discount_value: '0',
+    sale_payment_type: 'PAID', // PAID | CREDIT | PARTIAL
     payment_mode: 'CASH',
     paid_amount: '',
     comments: '',
@@ -83,11 +92,12 @@ export default function SalesPage() {
 
   const [viewModal, setViewModal] = useState({ open: false, data: null, loading: false });
   const [cancelConfirm, setCancelConfirm] = useState({ open: false, sale: null, loading: false });
+  const [deleteConfirm, setDeleteConfirm] = useState({ open: false, sale: null, loading: false });
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [sRes, pRes, cRes] = await Promise.all([
+      const [sRes, pRes, cRes, vRes] = await Promise.all([
         api.get('/sales', {
           params: {
             ...tenantParams,
@@ -97,10 +107,12 @@ export default function SalesPage() {
         }),
         api.get('/products', { params: tenantParams }),
         api.get('/customers', { params: tenantParams }),
+        api.get('/vehicles', { params: tenantParams }),
       ]);
       setSales(sRes.data.sales || []);
       setProducts(pRes.data.products || []);
       setCustomers(cRes.data.customers || []);
+      setVehicles(vRes.data.vehicles || []);
     } catch (err) {
       showError(getErrorMessage(err));
     } finally {
@@ -115,17 +127,21 @@ export default function SalesPage() {
 
   const openCreate = () => {
     setForm({
+      tenant_id: isSuperAdmin ? (selectedTenantId !== 'all' ? selectedTenantId : yards[0] ? String(yards[0].id) : '') : String(user?.id || ''),
       sale_date: todayInput(),
       customer_id: '',
       customer_name: 'Walk-in Customer',
       customer_type: 'WALK_IN',
       customer_phone: '',
-      customer_gst: '',
       vehicle_number: '',
+      transport_vehicle_id: '',
+      transport_cost: '',
+      transport_payment_status: 'CREDIT',
+      transport_paid_amount: '',
       is_gst_applied: false,
-      gst_rate: '18',
       discount_type: 'FLAT',
       discount_value: '0',
+      sale_payment_type: 'PAID',
       payment_mode: 'CASH',
       paid_amount: '',
       comments: '',
@@ -134,10 +150,13 @@ export default function SalesPage() {
     setCreateOpen(true);
   };
 
-  const selectedCustomer = customers.find((c) => String(c.id) === String(form.customer_id));
-  const availableProducts = selectedCustomer
-    ? products.filter((p) => Number(p.tenant_id) === Number(selectedCustomer.tenant_id))
-    : products;
+  // Active yard for showing exact tenant-based stock quantities in Sales!
+  const activeYardId = isSuperAdmin ? Number(form.tenant_id || 0) : Number(user?.id || 0);
+  const getYardStock = (prod) => {
+    if (!prod || !activeYardId) return 0;
+    const match = (prod.stock_by_yard || []).find((s) => Number(s.tenant_id) === activeYardId);
+    return match ? Number(match.stock_qty) : 0;
+  };
 
   const handleCustomerPick = (customerId) => {
     if (!customerId) {
@@ -147,8 +166,6 @@ export default function SalesPage() {
         customer_name: 'Walk-in Customer',
         customer_type: 'WALK_IN',
         customer_phone: '',
-        customer_gst: '',
-        vehicle_number: '',
       }));
       return;
     }
@@ -160,11 +177,20 @@ export default function SalesPage() {
         customer_name: cust.name,
         customer_type: cust.customer_type,
         customer_phone: cust.phone || '',
-        customer_gst: cust.gst_number || '',
-        vehicle_number: cust.vehicle_number || '',
-        items: p.items,
+        vehicle_number: p.vehicle_number || cust.vehicle_number || '',
       }));
     }
+  };
+
+  const handleVehiclePick = (vehicleId) => {
+    const tv = vehicles.find((v) => String(v.id) === String(vehicleId));
+    setForm((p) => ({
+      ...p,
+      transport_vehicle_id: vehicleId,
+      vehicle_number: tv ? tv.vehicle_number : p.vehicle_number,
+      transport_cost: vehicleId ? p.transport_cost : '',
+      transport_paid_amount: vehicleId ? p.transport_paid_amount : '',
+    }));
   };
 
   const updateItem = (idx, patch) => {
@@ -182,7 +208,7 @@ export default function SalesPage() {
     });
   };
 
-  // Live billing totals calculation
+  // Live billing math (NO GST/tax calculation — GST toggle is info-only!)
   const subtotal = form.items.reduce(
     (sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0),
     0
@@ -192,16 +218,13 @@ export default function SalesPage() {
     subtotal,
     form.discount_type === 'PERCENT' ? (subtotal * rawDiscVal) / 100 : rawDiscVal
   );
-  const taxableAmount = Math.max(0, subtotal - discountAmount);
-  const gstRate = form.is_gst_applied ? Number(form.gst_rate || 0) : 0;
-  const gstAmount = form.is_gst_applied ? (taxableAmount * gstRate) / 100 : 0;
-  const finalAmount = taxableAmount + gstAmount;
+  const finalAmount = Math.max(0, subtotal - discountAmount);
   const paidAmount =
-    form.payment_mode === 'CREDIT'
+    form.sale_payment_type === 'CREDIT'
       ? 0
-      : form.paid_amount === ''
-      ? finalAmount
-      : Math.min(finalAmount, Math.max(0, Number(form.paid_amount || 0)));
+      : form.sale_payment_type === 'PARTIAL'
+      ? Math.min(finalAmount, Math.max(0, Number(form.paid_amount || 0)))
+      : finalAmount;
   const balanceAmount = Math.max(0, finalAmount - paidAmount);
 
   const openPdf = (saleId) => {
@@ -215,13 +238,13 @@ export default function SalesPage() {
       const payload = {
         ...form,
         customer_id: form.customer_id || null,
-        paid_amount: form.payment_mode === 'CREDIT' ? 0 : form.paid_amount === '' ? finalAmount : form.paid_amount,
+        transport_vehicle_id: form.transport_vehicle_id || null,
+        paid_amount: form.sale_payment_type === 'CREDIT' ? 0 : form.sale_payment_type === 'PARTIAL' ? form.paid_amount : finalAmount,
       };
       const { data } = await api.post('/sales', payload);
       showSuccess(`Sale ${data.sale.invoice_number} saved!`);
       setCreateOpen(false);
       loadAll();
-      // Open detail popup immediately so staff can print PDF with one click
       openDetails(data.sale);
     } catch (err) {
       showError(getErrorMessage(err));
@@ -245,12 +268,25 @@ export default function SalesPage() {
     setCancelConfirm((p) => ({ ...p, loading: true }));
     try {
       await api.post(`/sales/${cancelConfirm.sale.id}/cancel`);
-      showSuccess('Sale cancelled and stock restored.');
+      showSuccess('Sale cancelled and yard stock restored.');
       setCancelConfirm({ open: false, sale: null, loading: false });
       loadAll();
     } catch (err) {
       showError(getErrorMessage(err));
       setCancelConfirm((p) => ({ ...p, loading: false }));
+    }
+  };
+
+  const handleDelete = async () => {
+    setDeleteConfirm((p) => ({ ...p, loading: true }));
+    try {
+      await api.delete(`/sales/${deleteConfirm.sale.id}`);
+      showSuccess('Sale deleted.');
+      setDeleteConfirm({ open: false, sale: null, loading: false });
+      loadAll();
+    } catch (err) {
+      showError(getErrorMessage(err));
+      setDeleteConfirm((p) => ({ ...p, loading: false }));
     }
   };
 
@@ -262,14 +298,14 @@ export default function SalesPage() {
     <Box>
       <PageHeader
         title="Sales & Billing"
-        subtitle="Create retail bills with GST option, discounts, credit tracking, and instant printable PDF invoices."
+        subtitle="Create retail bills with yard-based stock checks, linked transport vehicle cost, credit tracking, and printable PDF invoices."
         actionLabel="New Sale Bill"
         actionIcon={<AddRoundedIcon />}
         onAction={openCreate}
       />
 
-      <Grid container spacing={2} sx={{ mb: 2.5 }} alignItems="center">
-        <Grid item xs={12} sm={3}>
+      <Grid container spacing={2} sx={{ mb: 2.5 }}>
+        <Grid item xs={12} sm={6}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
               TOTAL BILLS
@@ -277,7 +313,7 @@ export default function SalesPage() {
             <Typography variant="h6">{sales.length}</Typography>
           </Paper>
         </Grid>
-        <Grid item xs={12} sm={3}>
+        <Grid item xs={12} sm={6}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
               SALES VALUE
@@ -287,40 +323,30 @@ export default function SalesPage() {
             </Typography>
           </Paper>
         </Grid>
-        <Grid item xs={12} sm={4}>
-          <TextField
-            placeholder="Search invoice #, customer, phone, or vehicle..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            size="medium"
-            sx={{ bgcolor: '#FFFFFF' }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchRoundedIcon color="action" />
-                </InputAdornment>
-              ),
-            }}
-          />
-        </Grid>
-        <Grid item xs={12} sm={2}>
-          <TextField
-            select
-            size="medium"
-            label="Payment"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            sx={{ bgcolor: '#FFFFFF' }}
-          >
-            <MenuItem value="">All</MenuItem>
-            <MenuItem value="PAID">Paid</MenuItem>
-            <MenuItem value="PARTIAL">Partial</MenuItem>
-            <MenuItem value="CREDIT">Credit</MenuItem>
-          </TextField>
-        </Grid>
       </Grid>
 
       <Card>
+        <TableToolbar
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search invoice #, customer, phone, or vehicle..."
+          countLabel={`${sales.length} bill(s)`}
+          filters={
+            <TextField
+              select
+              size="small"
+              label="Payment Status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              sx={{ minWidth: 160, bgcolor: '#FFFFFF' }}
+            >
+              <MenuItem value="">All</MenuItem>
+              <MenuItem value="PAID">Paid</MenuItem>
+              <MenuItem value="PARTIAL">Partial</MenuItem>
+              <MenuItem value="CREDIT">Credit</MenuItem>
+            </TextField>
+          }
+        />
         <TableContainer>
           <Table>
             <TableHead>
@@ -329,8 +355,9 @@ export default function SalesPage() {
                 {showTenantColumn && <TableCell>Yard</TableCell>}
                 <TableCell>Customer</TableCell>
                 <TableCell>Items</TableCell>
+                <TableCell>Transport</TableCell>
                 <TableCell>Date</TableCell>
-                <TableCell align="center">GST</TableCell>
+                <TableCell align="center">GST Bill</TableCell>
                 <TableCell align="right">Final Price</TableCell>
                 <TableCell align="center">Status</TableCell>
                 <TableCell align="right">Actions</TableCell>
@@ -339,7 +366,7 @@ export default function SalesPage() {
             <TableBody>
               {!loading && sales.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={showTenantColumn ? 9 : 8} align="center" sx={{ py: 5 }}>
+                  <TableCell colSpan={showTenantColumn ? 10 : 9} align="center" sx={{ py: 5 }}>
                     <Typography color="text.secondary">
                       No sales yet. Click "New Sale Bill" to start billing.
                     </Typography>
@@ -356,17 +383,30 @@ export default function SalesPage() {
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
                         {CUSTOMER_TYPE_LABELS[s.customer_type] || s.customer_type}
-                        {s.vehicle_number ? ` • ${s.vehicle_number}` : ''}
                       </Typography>
                     </TableCell>
-                    <TableCell sx={{ maxWidth: 220 }}>
+                    <TableCell sx={{ maxWidth: 190 }}>
                       <Typography variant="body2" noWrap title={s.item_summary || ''}>
                         {s.item_summary || `${s.item_count} item(s)`}
                       </Typography>
                     </TableCell>
+                    <TableCell>
+                      {s.transport_vehicle_id ? (
+                        <>
+                          <Typography variant="body2">{s.linked_vehicle_number || s.vehicle_number}</Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {formatCurrency(s.transport_cost)} ({s.transport_payment_status})
+                          </Typography>
+                        </>
+                      ) : (
+                        <Typography variant="body2" color="text.secondary">
+                          {s.vehicle_number || '—'}
+                        </Typography>
+                      )}
+                    </TableCell>
                     <TableCell>{formatDate(s.sale_date)}</TableCell>
                     <TableCell align="center">
-                      {s.is_gst_applied ? `${Number(s.gst_rate)}%` : 'No'}
+                      {s.is_gst_applied ? <Chip label="Yes" size="small" color="info" /> : 'No'}
                     </TableCell>
                     <TableCell align="right">
                       <Typography fontWeight={700} variant="body2">
@@ -394,15 +434,16 @@ export default function SalesPage() {
                       </Tooltip>
                       {s.status === 'COMPLETED' && (
                         <Tooltip title="Cancel Sale & Restore Stock">
-                          <IconButton
-                            size="small"
-                            color="error"
-                            onClick={() => setCancelConfirm({ open: true, sale: s, loading: false })}
-                          >
+                          <IconButton size="small" color="warning" onClick={() => setCancelConfirm({ open: true, sale: s, loading: false })}>
                             <CancelRoundedIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
                       )}
+                      <Tooltip title="Delete Sale">
+                        <IconButton size="small" color="error" onClick={() => setDeleteConfirm({ open: true, sale: s, loading: false })}>
+                          <DeleteRoundedIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
                     </TableCell>
                   </TableRow>
                 ))
@@ -417,25 +458,47 @@ export default function SalesPage() {
         <Box component="form" onSubmit={handleSubmit}>
           <DialogTitle sx={{ fontWeight: 700 }}>New Sale Bill</DialogTitle>
           <DialogContent dividers>
-            {products.length === 0 ? (
+            {isSuperAdmin && yards.length === 0 ? (
+              <Alert severity="warning">
+                Head Office cannot make sales directly. Please create a Yard account first under <strong>Manage Yards</strong>.
+              </Alert>
+            ) : products.length === 0 ? (
               <Alert severity="warning">
                 Please add at least one <strong>Product</strong> before creating a sale.
               </Alert>
             ) : (
               <Grid container spacing={3}>
-                {/* Left side: Customer & Products */}
+                {/* Left column */}
                 <Grid item xs={12} lg={8}>
                   <Typography variant="subtitle2" color="text.secondary" fontWeight={700} sx={{ mb: 1.5 }}>
-                    1. CUSTOMER DETAILS
+                    1. YARD & CUSTOMER DETAILS
                   </Typography>
-                  <Grid container spacing={2} sx={{ mb: 3 }}>
-                    <Grid item xs={12} sm={6}>
+                  <Grid container spacing={2} sx={{ mb: 2.5 }}>
+                    {isSuperAdmin && (
+                      <Grid item xs={12} sm={4}>
+                        <TextField
+                          select
+                          label="Select Yard *"
+                          value={form.tenant_id}
+                          onChange={(e) => setForm({ ...form, tenant_id: e.target.value })}
+                          required
+                          helperText="Stock checked from this yard"
+                        >
+                          {yards.map((y) => (
+                            <MenuItem key={y.id} value={String(y.id)}>
+                              {y.business_name}
+                            </MenuItem>
+                          ))}
+                        </TextField>
+                      </Grid>
+                    )}
+                    <Grid item xs={12} sm={isSuperAdmin ? 4 : 6}>
                       <TextField
                         select
                         label="Saved Customer (Optional)"
                         value={form.customer_id}
                         onChange={(e) => handleCustomerPick(e.target.value)}
-                        helperText="Required for Credit or Partial payment bills"
+                        helperText="Required for Full Credit / Partial bills"
                       >
                         <MenuItem value="">— Walk-in Customer (One-time) —</MenuItem>
                         {customers.map((c) => (
@@ -445,7 +508,7 @@ export default function SalesPage() {
                         ))}
                       </TextField>
                     </Grid>
-                    <Grid item xs={12} sm={6}>
+                    <Grid item xs={12} sm={isSuperAdmin ? 4 : 6}>
                       <TextField
                         label="Sale Date *"
                         type="date"
@@ -467,7 +530,7 @@ export default function SalesPage() {
                         <Grid item xs={12} sm={4}>
                           <TextField
                             select
-                            label="Type"
+                            label="Customer Type"
                             value={form.customer_type}
                             onChange={(e) => setForm({ ...form, customer_type: e.target.value })}
                           >
@@ -487,26 +550,11 @@ export default function SalesPage() {
                         </Grid>
                       </>
                     )}
-                    <Grid item xs={12} sm={6}>
-                      <TextField
-                        label="Vehicle # (Delivery / Gatepass)"
-                        placeholder="e.g., KL-07-CD-9988"
-                        value={form.vehicle_number}
-                        onChange={(e) => setForm({ ...form, vehicle_number: e.target.value })}
-                      />
-                    </Grid>
-                    <Grid item xs={12} sm={6}>
-                      <TextField
-                        label="Customer GST # (Optional)"
-                        value={form.customer_gst}
-                        onChange={(e) => setForm({ ...form, customer_gst: e.target.value })}
-                      />
-                    </Grid>
                   </Grid>
 
                   <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
                     <Typography variant="subtitle2" color="text.secondary" fontWeight={700}>
-                      2. SELECT PRODUCTS & QUANTITY
+                      2. SELECT PRODUCTS & QUANTITY (YARD STOCK SHOWN)
                     </Typography>
                     <Button
                       size="small"
@@ -517,11 +565,12 @@ export default function SalesPage() {
                     </Button>
                   </Stack>
 
-                  <Stack spacing={1.5}>
+                  <Stack spacing={1.5} sx={{ mb: 2.5 }}>
                     {form.items.map((item, idx) => {
                       const prod = products.find((p) => String(p.id) === String(item.product_id));
+                      const available = prod ? getYardStock(prod) : 0;
                       const lineTotal = Number(item.quantity || 0) * Number(item.unit_price || 0);
-                      const overStock = prod && Number(item.quantity || 0) > Number(prod.stock_qty);
+                      const overStock = prod && Number(item.quantity || 0) > available;
                       return (
                         <Paper
                           key={idx}
@@ -537,12 +586,20 @@ export default function SalesPage() {
                                 onChange={(e) => handleProductPick(idx, e.target.value)}
                                 required
                                 sx={{ bgcolor: '#FFFFFF' }}
+                                helperText={
+                                  prod
+                                    ? `Available in selected yard: ${formatQty(available)} ${prod.unit}`
+                                    : ''
+                                }
                               >
-                                {availableProducts.map((p) => (
-                                  <MenuItem key={p.id} value={String(p.id)}>
-                                    {p.name} ({formatQty(p.stock_qty)} {p.unit} left)
-                                  </MenuItem>
-                                ))}
+                                {products.map((p) => {
+                                  const qty = getYardStock(p);
+                                  return (
+                                    <MenuItem key={p.id} value={String(p.id)}>
+                                      {p.name} — {formatQty(qty)} {p.unit} available
+                                    </MenuItem>
+                                  );
+                                })}
                               </TextField>
                             </Grid>
                             <Grid item xs={6} sm={2.5}>
@@ -553,7 +610,7 @@ export default function SalesPage() {
                                 value={item.quantity}
                                 onChange={(e) => updateItem(idx, { quantity: e.target.value })}
                                 error={Boolean(overStock)}
-                                helperText={overStock ? `Only ${formatQty(prod.stock_qty)} left` : ''}
+                                helperText={overStock ? `Only ${formatQty(available)} left` : ''}
                                 required
                                 sx={{ bgcolor: '#FFFFFF' }}
                               />
@@ -591,8 +648,81 @@ export default function SalesPage() {
                     })}
                   </Stack>
 
+                  {/* Transport Vehicle Section */}
+                  <Typography variant="subtitle2" color="text.secondary" fontWeight={700} sx={{ mb: 1.5 }}>
+                    3. TRANSPORT VEHICLE & FREIGHT (OPTIONAL)
+                  </Typography>
+                  <Paper variant="outlined" sx={{ p: 2, bgcolor: '#FAFBFD', mb: 2 }}>
+                    <Grid container spacing={2}>
+                      <Grid item xs={12} sm={5}>
+                        <TextField
+                          select
+                          label="Linked Transport Vehicle"
+                          value={form.transport_vehicle_id}
+                          onChange={(e) => handleVehiclePick(e.target.value)}
+                          sx={{ bgcolor: '#FFFFFF' }}
+                        >
+                          <MenuItem value="">— None / Customer Pickup —</MenuItem>
+                          {vehicles.map((v) => (
+                            <MenuItem key={v.id} value={String(v.id)}>
+                              {v.vehicle_number} {v.driver_name ? `(${v.driver_name})` : ''}
+                            </MenuItem>
+                          ))}
+                        </TextField>
+                      </Grid>
+                      {form.transport_vehicle_id ? (
+                        <>
+                          <Grid item xs={6} sm={3.5}>
+                            <TextField
+                              label="Transport Cost (₹)"
+                              type="number"
+                              inputProps={{ step: '0.01', min: '0' }}
+                              value={form.transport_cost}
+                              onChange={(e) => setForm({ ...form, transport_cost: e.target.value })}
+                              sx={{ bgcolor: '#FFFFFF' }}
+                            />
+                          </Grid>
+                          <Grid item xs={6} sm={3.5}>
+                            <TextField
+                              select
+                              label="Freight Settlement"
+                              value={form.transport_payment_status}
+                              onChange={(e) => setForm({ ...form, transport_payment_status: e.target.value })}
+                              sx={{ bgcolor: '#FFFFFF' }}
+                            >
+                              <MenuItem value="CREDIT">Credit (Pay Later)</MenuItem>
+                              <MenuItem value="PAID">Paid Now</MenuItem>
+                              <MenuItem value="PARTIAL">Partial Paid Now</MenuItem>
+                            </TextField>
+                          </Grid>
+                          {form.transport_payment_status === 'PARTIAL' && (
+                            <Grid item xs={12} sm={4}>
+                              <TextField
+                                label="Freight Paid Now (₹)"
+                                type="number"
+                                inputProps={{ step: '0.01', min: '0' }}
+                                value={form.transport_paid_amount}
+                                onChange={(e) => setForm({ ...form, transport_paid_amount: e.target.value })}
+                                sx={{ bgcolor: '#FFFFFF' }}
+                              />
+                            </Grid>
+                          )}
+                        </>
+                      ) : (
+                        <Grid item xs={12} sm={7}>
+                          <TextField
+                            label="Manual Vehicle # (If customer's own vehicle)"
+                            placeholder="e.g., KL-07-CD-9988"
+                            value={form.vehicle_number}
+                            onChange={(e) => setForm({ ...form, vehicle_number: e.target.value })}
+                            sx={{ bgcolor: '#FFFFFF' }}
+                          />
+                        </Grid>
+                      )}
+                    </Grid>
+                  </Paper>
+
                   <TextField
-                    sx={{ mt: 2 }}
                     label="Notes / Remarks (Shown on Invoice)"
                     multiline
                     rows={2}
@@ -601,11 +731,11 @@ export default function SalesPage() {
                   />
                 </Grid>
 
-                {/* Right side: Discount, GST, Payment Summary */}
+                {/* Right column: Sale Payment Type, Discount, GST Info Toggle, Summary */}
                 <Grid item xs={12} lg={4}>
                   <Paper variant="outlined" sx={{ p: 2.5, bgcolor: '#F8FAFC' }}>
                     <Typography variant="subtitle2" color="text.secondary" fontWeight={700} sx={{ mb: 2 }}>
-                      3. GST, DISCOUNT & PAYMENT
+                      4. DISCOUNT & PAYMENT
                     </Typography>
 
                     <Stack spacing={2}>
@@ -634,7 +764,7 @@ export default function SalesPage() {
                         </Grid>
                       </Grid>
 
-                      <Paper variant="outlined" sx={{ p: 1.5, bgcolor: '#FFFFFF' }}>
+                      <Paper variant="outlined" sx={{ px: 1.5, py: 0.75, bgcolor: '#FFFFFF' }}>
                         <FormControlLabel
                           control={
                             <Switch
@@ -642,48 +772,66 @@ export default function SalesPage() {
                               onChange={(e) => setForm({ ...form, is_gst_applied: e.target.checked })}
                             />
                           }
-                          label={<Typography fontWeight={600}>Include GST Bill?</Typography>}
+                          label={
+                            <Box>
+                              <Typography variant="body2" fontWeight={600}>
+                                Include GST Bill?
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                Information only (tax handled outside)
+                              </Typography>
+                            </Box>
+                          }
                         />
-                        {form.is_gst_applied && (
-                          <TextField
-                            select
-                            label="GST Rate (%)"
-                            value={form.gst_rate}
-                            onChange={(e) => setForm({ ...form, gst_rate: e.target.value })}
-                            sx={{ mt: 1 }}
-                          >
-                            <MenuItem value="5">5% (CGST 2.5% + SGST 2.5%)</MenuItem>
-                            <MenuItem value="12">12% (CGST 6% + SGST 6%)</MenuItem>
-                            <MenuItem value="18">18% (CGST 9% + SGST 9%)</MenuItem>
-                            <MenuItem value="28">28% (CGST 14% + SGST 14%)</MenuItem>
-                          </TextField>
-                        )}
                       </Paper>
 
-                      <TextField
-                        select
-                        label="Payment Mode"
-                        value={form.payment_mode}
-                        onChange={(e) => setForm({ ...form, payment_mode: e.target.value, paid_amount: '' })}
-                        sx={{ bgcolor: '#FFFFFF' }}
-                      >
-                        {Object.entries(PAYMENT_MODE_LABELS).map(([k, v]) => (
-                          <MenuItem key={k} value={k}>
-                            {v}
-                          </MenuItem>
-                        ))}
-                      </TextField>
+                      {/* Credit option cleanly OUTSIDE payment mode */}
+                      <Box>
+                        <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ mb: 0.75, display: 'block' }}>
+                          BILL PAYMENT TYPE
+                        </Typography>
+                        <ToggleButtonGroup
+                          fullWidth
+                          size="small"
+                          exclusive
+                          color="primary"
+                          value={form.sale_payment_type}
+                          onChange={(_, val) => {
+                            if (val) setForm((p) => ({ ...p, sale_payment_type: val, paid_amount: '' }));
+                          }}
+                          sx={{ bgcolor: '#FFFFFF' }}
+                        >
+                          <ToggleButton value="PAID">Paid Now</ToggleButton>
+                          <ToggleButton value="PARTIAL">Partial</ToggleButton>
+                          <ToggleButton value="CREDIT">Full Credit</ToggleButton>
+                        </ToggleButtonGroup>
+                      </Box>
 
-                      {form.payment_mode !== 'CREDIT' && (
+                      {form.sale_payment_type !== 'CREDIT' && (
                         <TextField
-                          label="Amount Paid Now (₹)"
+                          select
+                          label="Payment Mode"
+                          value={form.payment_mode}
+                          onChange={(e) => setForm({ ...form, payment_mode: e.target.value })}
+                          sx={{ bgcolor: '#FFFFFF' }}
+                        >
+                          {PAYMENT_MODES.map((m) => (
+                            <MenuItem key={m} value={m}>
+                              {PAYMENT_MODE_LABELS[m]}
+                            </MenuItem>
+                          ))}
+                        </TextField>
+                      )}
+
+                      {form.sale_payment_type === 'PARTIAL' && (
+                        <TextField
+                          label="Amount Paid Now (₹) *"
                           type="number"
                           inputProps={{ step: '0.01', min: '0' }}
-                          placeholder={finalAmount.toFixed(2)}
-                          helperText="Leave blank if customer paid the full amount"
                           value={form.paid_amount}
                           onChange={(e) => setForm({ ...form, paid_amount: e.target.value })}
                           sx={{ bgcolor: '#FFFFFF' }}
+                          required
                         />
                       )}
 
@@ -691,30 +839,14 @@ export default function SalesPage() {
 
                       <Stack spacing={0.75}>
                         <Stack direction="row" justifyContent="space-between">
-                          <Typography variant="body2" color="text.secondary">
-                            Subtotal
-                          </Typography>
-                          <Typography variant="body2" fontWeight={600}>
-                            {formatCurrency(subtotal)}
-                          </Typography>
+                          <Typography variant="body2" color="text.secondary">Subtotal</Typography>
+                          <Typography variant="body2" fontWeight={600}>{formatCurrency(subtotal)}</Typography>
                         </Stack>
                         {discountAmount > 0 && (
                           <Stack direction="row" justifyContent="space-between">
-                            <Typography variant="body2" color="warning.main">
-                              Discount
-                            </Typography>
+                            <Typography variant="body2" color="warning.main">Discount</Typography>
                             <Typography variant="body2" color="warning.main" fontWeight={600}>
                               - {formatCurrency(discountAmount)}
-                            </Typography>
-                          </Stack>
-                        )}
-                        {form.is_gst_applied && (
-                          <Stack direction="row" justifyContent="space-between">
-                            <Typography variant="body2" color="text.secondary">
-                              GST ({gstRate}%)
-                            </Typography>
-                            <Typography variant="body2" fontWeight={600}>
-                              {formatCurrency(gstAmount)}
                             </Typography>
                           </Stack>
                         )}
@@ -722,12 +854,8 @@ export default function SalesPage() {
 
                       <Paper sx={{ p: 2, bgcolor: '#142740', color: '#FFFFFF' }}>
                         <Stack direction="row" justifyContent="space-between" alignItems="center">
-                          <Typography variant="body2" sx={{ color: '#CBD5E1' }}>
-                            FINAL PRICE
-                          </Typography>
-                          <Typography variant="h5" sx={{ color: '#FBBF24' }}>
-                            {formatCurrency(finalAmount)}
-                          </Typography>
+                          <Typography variant="body2" sx={{ color: '#CBD5E1' }}>FINAL PRICE</Typography>
+                          <Typography variant="h5" sx={{ color: '#FBBF24' }}>{formatCurrency(finalAmount)}</Typography>
                         </Stack>
                         <Stack direction="row" justifyContent="space-between" sx={{ mt: 1 }}>
                           <Typography variant="caption" sx={{ color: '#86EFAC' }}>
@@ -758,7 +886,12 @@ export default function SalesPage() {
               type="submit"
               variant="contained"
               size="large"
-              disabled={saving || products.length === 0 || (balanceAmount > 0 && !form.customer_id)}
+              disabled={
+                saving ||
+                products.length === 0 ||
+                (isSuperAdmin && yards.length === 0) ||
+                (balanceAmount > 0 && !form.customer_id)
+              }
             >
               {saving ? 'Saving Bill...' : 'Complete Sale & Save'}
             </Button>
@@ -766,22 +899,18 @@ export default function SalesPage() {
         </Box>
       </Dialog>
 
-      {/* View Invoice & PDF Print Popup */}
+      {/* View Invoice Popup */}
       <Dialog open={viewModal.open} onClose={() => setViewModal({ open: false, data: null, loading: false })} maxWidth="md" fullWidth>
         <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Box>
             <Typography variant="h6">Invoice {viewModal.data?.invoice_number || ''}</Typography>
             <Typography variant="body2" color="text.secondary">
-              {viewModal.data?.is_gst_applied ? 'GST Tax Invoice' : 'Retail Sales Invoice'}
+              {viewModal.data?.tenant_name}
+              {viewModal.data?.is_gst_applied ? ' • GST Bill Requested (Info Only)' : ''}
             </Typography>
           </Box>
           {viewModal.data && (
-            <Button
-              variant="contained"
-              color="secondary"
-              startIcon={<PictureAsPdfRoundedIcon />}
-              onClick={() => openPdf(viewModal.data.id)}
-            >
+            <Button variant="contained" color="secondary" startIcon={<PictureAsPdfRoundedIcon />} onClick={() => openPdf(viewModal.data.id)}>
               Print / Open PDF
             </Button>
           )}
@@ -794,35 +923,25 @@ export default function SalesPage() {
               <Grid container spacing={2}>
                 <Grid item xs={12} sm={6}>
                   <Paper variant="outlined" sx={{ p: 2 }}>
-                    <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                      CUSTOMER
-                    </Typography>
-                    <Typography variant="subtitle1" fontWeight={700}>
-                      {viewModal.data.customer_name}
-                    </Typography>
-                    <Typography variant="body2">
-                      {CUSTOMER_TYPE_LABELS[viewModal.data.customer_type] || viewModal.data.customer_type}
-                    </Typography>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700}>CUSTOMER</Typography>
+                    <Typography variant="subtitle1" fontWeight={700}>{viewModal.data.customer_name}</Typography>
+                    <Typography variant="body2">{CUSTOMER_TYPE_LABELS[viewModal.data.customer_type]}</Typography>
                     {viewModal.data.customer_phone && <Typography variant="body2">{viewModal.data.customer_phone}</Typography>}
-                    {viewModal.data.customer_gst && (
-                      <Typography variant="body2">GST: {viewModal.data.customer_gst}</Typography>
-                    )}
                   </Paper>
                 </Grid>
                 <Grid item xs={12} sm={6}>
                   <Paper variant="outlined" sx={{ p: 2 }}>
-                    <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                      INVOICE INFO
-                    </Typography>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700}>PAYMENT & TRANSPORT</Typography>
+                    <Typography variant="body2"><strong>Date:</strong> {formatDate(viewModal.data.sale_date)}</Typography>
                     <Typography variant="body2">
-                      <strong>Date:</strong> {formatDate(viewModal.data.sale_date)}
+                      <strong>Vehicle:</strong> {viewModal.data.vehicle_number || '—'}
+                      {viewModal.data.transport_driver_name ? ` (${viewModal.data.transport_driver_name})` : ''}
                     </Typography>
-                    <Typography variant="body2">
-                      <strong>Payment Mode:</strong> {PAYMENT_MODE_LABELS[viewModal.data.payment_mode] || viewModal.data.payment_mode}
-                    </Typography>
-                    <Typography variant="body2">
-                      <strong>Vehicle #:</strong> {viewModal.data.vehicle_number || '—'}
-                    </Typography>
+                    {Number(viewModal.data.transport_cost) > 0 && (
+                      <Typography variant="body2">
+                        <strong>Freight Cost:</strong> {formatCurrency(viewModal.data.transport_cost)} ({viewModal.data.transport_payment_status})
+                      </Typography>
+                    )}
                     <Box sx={{ mt: 0.5 }}>
                       <StatusChip status={viewModal.data.status === 'CANCELLED' ? 'CANCELLED' : viewModal.data.payment_status} />
                     </Box>
@@ -843,81 +962,49 @@ export default function SalesPage() {
                   {(viewModal.data.items || []).map((item) => (
                     <TableRow key={item.id}>
                       <TableCell sx={{ fontWeight: 600 }}>{item.product_name}</TableCell>
-                      <TableCell align="right">
-                        {formatQty(item.quantity)} {item.unit}
-                      </TableCell>
+                      <TableCell align="right">{formatQty(item.quantity)} {item.unit}</TableCell>
                       <TableCell align="right">{formatCurrency(item.unit_price)}</TableCell>
-                      <TableCell align="right" sx={{ fontWeight: 700 }}>
-                        {formatCurrency(item.line_total)}
-                      </TableCell>
+                      <TableCell align="right" sx={{ fontWeight: 700 }}>{formatCurrency(item.line_total)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
 
-              <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={2}>
-                <Box>
-                  {viewModal.data.comments && (
-                    <>
-                      <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                        NOTES
-                      </Typography>
-                      <Typography variant="body2">{viewModal.data.comments}</Typography>
-                    </>
-                  )}
-                </Box>
-                <Paper variant="outlined" sx={{ p: 2, minWidth: 260 }}>
-                  <Stack spacing={0.5}>
-                    <Stack direction="row" justifyContent="space-between">
-                      <Typography variant="body2">Subtotal</Typography>
-                      <Typography variant="body2">{formatCurrency(viewModal.data.subtotal)}</Typography>
-                    </Stack>
-                    {Number(viewModal.data.discount_amount) > 0 && (
-                      <Stack direction="row" justifyContent="space-between">
-                        <Typography variant="body2" color="warning.main">
-                          Discount
-                        </Typography>
-                        <Typography variant="body2" color="warning.main">
-                          - {formatCurrency(viewModal.data.discount_amount)}
-                        </Typography>
-                      </Stack>
-                    )}
-                    {Boolean(viewModal.data.is_gst_applied) && (
-                      <Stack direction="row" justifyContent="space-between">
-                        <Typography variant="body2">GST ({Number(viewModal.data.gst_rate)}%)</Typography>
-                        <Typography variant="body2">{formatCurrency(viewModal.data.gst_amount)}</Typography>
-                      </Stack>
-                    )}
-                    <Divider sx={{ my: 0.75 }} />
-                    <Stack direction="row" justifyContent="space-between">
-                      <Typography variant="subtitle1" fontWeight={700}>
-                        Grand Total
-                      </Typography>
-                      <Typography variant="subtitle1" fontWeight={700} color="primary.main">
-                        {formatCurrency(viewModal.data.final_amount)}
-                      </Typography>
-                    </Stack>
-                    <Stack direction="row" justifyContent="space-between">
-                      <Typography variant="body2" color="success.main">
-                        Paid Now
-                      </Typography>
-                      <Typography variant="body2" color="success.main" fontWeight={600}>
-                        {formatCurrency(viewModal.data.paid_amount)}
-                      </Typography>
-                    </Stack>
-                    {Number(viewModal.data.balance_amount) > 0 && (
-                      <Stack direction="row" justifyContent="space-between">
-                        <Typography variant="body2" color="error.main" fontWeight={700}>
-                          Balance / Credit
-                        </Typography>
-                        <Typography variant="body2" color="error.main" fontWeight={700}>
-                          {formatCurrency(viewModal.data.balance_amount)}
-                        </Typography>
-                      </Stack>
-                    )}
+              <Paper variant="outlined" sx={{ p: 2, alignSelf: 'flex-end', minWidth: 260 }}>
+                <Stack spacing={0.5}>
+                  <Stack direction="row" justifyContent="space-between">
+                    <Typography variant="body2">Subtotal</Typography>
+                    <Typography variant="body2">{formatCurrency(viewModal.data.subtotal)}</Typography>
                   </Stack>
-                </Paper>
-              </Stack>
+                  {Number(viewModal.data.discount_amount) > 0 && (
+                    <Stack direction="row" justifyContent="space-between">
+                      <Typography variant="body2" color="warning.main">Discount</Typography>
+                      <Typography variant="body2" color="warning.main">- {formatCurrency(viewModal.data.discount_amount)}</Typography>
+                    </Stack>
+                  )}
+                  <Divider sx={{ my: 0.75 }} />
+                  <Stack direction="row" justifyContent="space-between">
+                    <Typography variant="subtitle1" fontWeight={700}>Grand Total</Typography>
+                    <Typography variant="subtitle1" fontWeight={700} color="primary.main">
+                      {formatCurrency(viewModal.data.final_amount)}
+                    </Typography>
+                  </Stack>
+                  <Stack direction="row" justifyContent="space-between">
+                    <Typography variant="body2" color="success.main">Paid Now</Typography>
+                    <Typography variant="body2" color="success.main" fontWeight={600}>
+                      {formatCurrency(viewModal.data.paid_amount)}
+                    </Typography>
+                  </Stack>
+                  {Number(viewModal.data.balance_amount) > 0 && (
+                    <Stack direction="row" justifyContent="space-between">
+                      <Typography variant="body2" color="error.main" fontWeight={700}>Balance / Credit</Typography>
+                      <Typography variant="body2" color="error.main" fontWeight={700}>
+                        {formatCurrency(viewModal.data.balance_amount)}
+                      </Typography>
+                    </Stack>
+                  )}
+                </Stack>
+              </Paper>
             </Stack>
           )}
         </DialogContent>
@@ -926,12 +1013,7 @@ export default function SalesPage() {
             Close
           </Button>
           {viewModal.data && (
-            <Button
-              variant="contained"
-              color="secondary"
-              startIcon={<PictureAsPdfRoundedIcon />}
-              onClick={() => openPdf(viewModal.data.id)}
-            >
+            <Button variant="contained" color="secondary" startIcon={<PictureAsPdfRoundedIcon />} onClick={() => openPdf(viewModal.data.id)}>
               Open PDF Invoice
             </Button>
           )}
@@ -941,11 +1023,22 @@ export default function SalesPage() {
       <ConfirmDialog
         open={cancelConfirm.open}
         title="Cancel Sale Invoice"
-        message={`Cancel invoice "${cancelConfirm.sale?.invoice_number}"? Sold quantities will be restored back to product stock.`}
+        message={`Cancel invoice "${cancelConfirm.sale?.invoice_number}"? Sold quantities will be restored to yard stock.`}
         confirmLabel="Cancel Sale"
+        confirmColor="warning"
         loading={cancelConfirm.loading}
         onClose={() => setCancelConfirm({ open: false, sale: null, loading: false })}
         onConfirm={handleCancel}
+      />
+
+      <ConfirmDialog
+        open={deleteConfirm.open}
+        title="Delete Sale Invoice"
+        message={`Soft delete invoice "${deleteConfirm.sale?.invoice_number}"?`}
+        confirmLabel="Delete"
+        loading={deleteConfirm.loading}
+        onClose={() => setDeleteConfirm({ open: false, sale: null, loading: false })}
+        onConfirm={handleDelete}
       />
     </Box>
   );

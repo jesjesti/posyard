@@ -2,29 +2,29 @@ const express = require('express');
 const { getPool } = require('../config/db');
 const { requireAuth } = require('../middleware/auth');
 const { asyncHandler, HttpError } = require('../middleware/errorHandler');
-const { getReadTenantScope, getWriteTenantId, getRecordTenantGuard } = require('../utils/tenant');
+const { getReadTenantScope, resolvePaymentTenantId } = require('../utils/tenant');
 const {
   requireText,
   optionalText,
   parseNumber,
   parseDateOrToday,
-  NON_CREDIT_PAYMENT_MODES,
+  PAYMENT_MODES,
   round2,
 } = require('../utils/validators');
 
 const router = express.Router();
 router.use(requireAuth);
 
-// GET /api/vendors - list vendors with PO total, paid total, and balance due
+// GET /api/vendors - Common vendors with yard-scoped OR consolidated balance (incl. write-offs)
 router.get(
   '/',
   asyncHandler(async (req, res) => {
     const pool = getPool();
-    const scope = getReadTenantScope(req, 'v.tenant_id');
+    const scope = getReadTenantScope(req, 'tenant_id');
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
 
-    const where = [scope.clause];
-    const params = [...scope.params];
+    const where = ['v.is_deleted = 0'];
+    const params = [];
 
     if (search) {
       where.push(`(v.name LIKE ? OR v.phone LIKE ? OR v.contact_person LIKE ? OR v.supplied_products LIKE ?)`);
@@ -32,56 +32,58 @@ router.get(
       params.push(like, like, like, like);
     }
 
+    const poWhere = scope.isAllTenants ? 'is_deleted = 0 AND status = "RECEIVED"' : 'is_deleted = 0 AND status = "RECEIVED" AND tenant_id = ?';
+    const vpWhere = scope.isAllTenants ? 'is_deleted = 0' : 'is_deleted = 0 AND tenant_id = ?';
+    const subParams = scope.isAllTenants ? [] : [scope.tenantId, scope.tenantId];
+
     const [rows] = await pool.query(
       `SELECT
-         v.*,
-         u.business_name AS tenant_name,
+         v.id, v.name, v.contact_person, v.phone, v.email, v.address, v.supplied_products, v.notes, v.is_active, v.created_at,
          COALESCE(po_agg.total_purchased, 0) AS total_purchased,
          COALESCE(po_agg.po_count, 0) AS po_count,
          COALESCE(vp_agg.total_paid, 0) AS total_paid,
+         COALESCE(vp_agg.total_write_off, 0) AS total_write_off,
          COALESCE(vp_agg.payment_count, 0) AS payment_count,
-         (COALESCE(po_agg.total_purchased, 0) - COALESCE(vp_agg.total_paid, 0)) AS balance_due
+         (COALESCE(po_agg.total_purchased, 0) - COALESCE(vp_agg.total_paid, 0) - COALESCE(vp_agg.total_write_off, 0)) AS balance_due
        FROM vendors v
-       JOIN users u ON u.id = v.tenant_id
        LEFT JOIN (
          SELECT vendor_id, SUM(total_amount) AS total_purchased, COUNT(*) AS po_count
          FROM purchase_orders
-         WHERE status = 'RECEIVED'
+         WHERE ${poWhere}
          GROUP BY vendor_id
        ) po_agg ON po_agg.vendor_id = v.id
        LEFT JOIN (
-         SELECT vendor_id, SUM(amount) AS total_paid, COUNT(*) AS payment_count
+         SELECT vendor_id, SUM(amount) AS total_paid, SUM(write_off_amount) AS total_write_off, COUNT(*) AS payment_count
          FROM vendor_payments
+         WHERE ${vpWhere}
          GROUP BY vendor_id
        ) vp_agg ON vp_agg.vendor_id = v.id
        WHERE ${where.join(' AND ')}
        ORDER BY v.name ASC`,
-      params
+      [...subParams, ...params]
     );
 
     res.json({ vendors: rows });
   })
 );
 
-// POST /api/vendors
+// POST /api/vendors (Common entity across all yards)
 router.post(
   '/',
   asyncHandler(async (req, res) => {
-    const tenantId = getWriteTenantId(req);
     const name = requireText(req.body.name, 'Vendor name', 180);
     const contactPerson = optionalText(req.body.contact_person, 150);
     const phone = optionalText(req.body.phone, 40);
     const email = optionalText(req.body.email, 190);
     const address = optionalText(req.body.address, 500);
-    const gstNumber = optionalText(req.body.gst_number, 40);
     const suppliedProducts = optionalText(req.body.supplied_products, 500);
     const notes = optionalText(req.body.notes, 1000);
 
     const pool = getPool();
     const [result] = await pool.query(
-      `INSERT INTO vendors (tenant_id, name, contact_person, phone, email, address, gst_number, supplied_products, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [tenantId, name, contactPerson, phone, email, address, gstNumber, suppliedProducts, notes]
+      `INSERT INTO vendors (tenant_id, name, contact_person, phone, email, address, supplied_products, notes, is_deleted)
+       VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      [name, contactPerson, phone, email, address, suppliedProducts, notes]
     );
 
     const [rows] = await pool.query(`SELECT * FROM vendors WHERE id = ?`, [result.insertId]);
@@ -94,11 +96,8 @@ router.put(
   '/:id',
   asyncHandler(async (req, res) => {
     const vendorId = Number(req.params.id);
-    if (!Number.isInteger(vendorId) || vendorId <= 0) throw new HttpError(400, 'Invalid vendor ID.');
-
-    const guard = getRecordTenantGuard(req, 'tenant_id');
     const pool = getPool();
-    const [existing] = await pool.query(`SELECT * FROM vendors WHERE id = ? AND ${guard.clause}`, [vendorId, ...guard.params]);
+    const [existing] = await pool.query(`SELECT * FROM vendors WHERE id = ? AND is_deleted = 0`, [vendorId]);
     if (!existing.length) throw new HttpError(404, 'Vendor not found.');
 
     const name = requireText(req.body.name, 'Vendor name', 180);
@@ -106,16 +105,14 @@ router.put(
     const phone = optionalText(req.body.phone, 40);
     const email = optionalText(req.body.email, 190);
     const address = optionalText(req.body.address, 500);
-    const gstNumber = optionalText(req.body.gst_number, 40);
     const suppliedProducts = optionalText(req.body.supplied_products, 500);
     const notes = optionalText(req.body.notes, 1000);
-    const isActive = req.body.is_active === undefined ? existing[0].is_active : req.body.is_active ? 1 : 0;
 
     await pool.query(
       `UPDATE vendors
-       SET name = ?, contact_person = ?, phone = ?, email = ?, address = ?, gst_number = ?, supplied_products = ?, notes = ?, is_active = ?
-       WHERE id = ? AND ${guard.clause}`,
-      [name, contactPerson, phone, email, address, gstNumber, suppliedProducts, notes, isActive, vendorId, ...guard.params]
+       SET name = ?, contact_person = ?, phone = ?, email = ?, address = ?, supplied_products = ?, notes = ?
+       WHERE id = ? AND is_deleted = 0`,
+      [name, contactPerson, phone, email, address, suppliedProducts, notes, vendorId]
     );
 
     const [rows] = await pool.query(`SELECT * FROM vendors WHERE id = ?`, [vendorId]);
@@ -123,62 +120,65 @@ router.put(
   })
 );
 
-// DELETE /api/vendors/:id
+// DELETE /api/vendors/:id (Soft delete)
 router.delete(
   '/:id',
   asyncHandler(async (req, res) => {
     const vendorId = Number(req.params.id);
-    const guard = getRecordTenantGuard(req, 'tenant_id');
     const pool = getPool();
-    const [result] = await pool.query(`DELETE FROM vendors WHERE id = ? AND ${guard.clause}`, [vendorId, ...guard.params]);
+    const [result] = await pool.query(
+      `UPDATE vendors SET is_deleted = 1, is_active = 0, deleted_at = NOW(), deleted_by = ? WHERE id = ? AND is_deleted = 0`,
+      [req.user.id, vendorId]
+    );
     if (result.affectedRows === 0) throw new HttpError(404, 'Vendor not found.');
     res.json({ message: 'Vendor deleted.' });
   })
 );
 
-// GET /api/vendors/:id/ledger - payout history + purchase orders for a vendor
+// GET /api/vendors/:id/ledger
 router.get(
   '/:id/ledger',
   asyncHandler(async (req, res) => {
     const vendorId = Number(req.params.id);
-    const guard = getRecordTenantGuard(req, 'tenant_id');
+    const scope = getReadTenantScope(req, 'tenant_id');
     const pool = getPool();
 
-    const [vendors] = await pool.query(
-      `SELECT v.*, u.business_name AS tenant_name
-       FROM vendors v
-       JOIN users u ON u.id = v.tenant_id
-       WHERE v.id = ? AND ${getRecordTenantGuard(req, 'v.tenant_id').clause}`,
-      [vendorId, ...getRecordTenantGuard(req, 'v.tenant_id').params]
-    );
+    const [vendors] = await pool.query(`SELECT * FROM vendors WHERE id = ? AND is_deleted = 0`, [vendorId]);
     if (!vendors.length) throw new HttpError(404, 'Vendor not found.');
 
     const [payments] = await pool.query(
-      `SELECT * FROM vendor_payments
-       WHERE vendor_id = ? AND ${guard.clause}
-       ORDER BY payment_date DESC, id DESC`,
-      [vendorId, ...guard.params]
+      `SELECT vp.*, COALESCE(u.business_name, 'Head Office') AS paid_by_label
+       FROM vendor_payments vp
+       LEFT JOIN users u ON u.id = vp.tenant_id
+       WHERE vp.vendor_id = ? AND vp.is_deleted = 0 AND ${getReadTenantScope(req, 'vp.tenant_id').clause}
+       ORDER BY vp.payment_date DESC, vp.id DESC`,
+      [vendorId, ...scope.params]
     );
 
     const [purchases] = await pool.query(
-      `SELECT id, po_number, order_date, vehicle_number, total_amount, status, comments
-       FROM purchase_orders
-       WHERE vendor_id = ? AND ${guard.clause}
-       ORDER BY order_date DESC, id DESC`,
-      [vendorId, ...guard.params]
+      `SELECT po.id, po.po_number, po.order_date, po.vehicle_number, po.total_amount, po.status, po.comments,
+              u.business_name AS tenant_name
+       FROM purchase_orders po
+       JOIN users u ON u.id = po.tenant_id
+       WHERE po.vendor_id = ? AND po.is_deleted = 0 AND ${getReadTenantScope(req, 'po.tenant_id').clause}
+       ORDER BY po.order_date DESC, po.id DESC`,
+      [vendorId, ...scope.params]
     );
 
     const totalPurchased = purchases
       .filter((p) => p.status === 'RECEIVED')
       .reduce((sum, p) => sum + Number(p.total_amount), 0);
     const totalPaid = payments.reduce((sum, p) => sum + Number(p.amount), 0);
+    const totalWriteOff = payments.reduce((sum, p) => sum + Number(p.write_off_amount || 0), 0);
 
     res.json({
       vendor: vendors[0],
+      scope_label: scope.isAllTenants ? 'All Yards (Consolidated)' : 'Selected Yard',
       summary: {
         total_purchased: round2(totalPurchased),
         total_paid: round2(totalPaid),
-        balance_due: round2(totalPurchased - totalPaid),
+        total_write_off: round2(totalWriteOff),
+        balance_due: round2(totalPurchased - totalPaid - totalWriteOff),
       },
       payments,
       purchases,
@@ -186,30 +186,35 @@ router.get(
   })
 );
 
-// POST /api/vendors/:id/payments - record a manual payout to vendor
+// POST /api/vendors/:id/payments (supports cash/bank payment + optional write-off discount)
 router.post(
   '/:id/payments',
   asyncHandler(async (req, res) => {
     const vendorId = Number(req.params.id);
-    const guard = getRecordTenantGuard(req, 'tenant_id');
     const pool = getPool();
-
-    const [vendors] = await pool.query(`SELECT id, tenant_id FROM vendors WHERE id = ? AND ${guard.clause}`, [vendorId, ...guard.params]);
+    const [vendors] = await pool.query(`SELECT id FROM vendors WHERE id = ? AND is_deleted = 0`, [vendorId]);
     if (!vendors.length) throw new HttpError(404, 'Vendor not found.');
 
-    const amount = round2(parseNumber(req.body.amount, 'Payment amount', { min: 0.01 }));
+    const amount = round2(parseNumber(req.body.amount, 'Payment amount', { min: 0, fallback: 0 }));
+    const writeOffAmount = round2(parseNumber(req.body.write_off_amount, 'Write-off / discount', { min: 0, fallback: 0 }));
+    if (amount <= 0 && writeOffAmount <= 0) {
+      throw new HttpError(400, 'Please enter a Payment Amount or Write-off / Discount greater than 0.');
+    }
+
     const paymentDate = parseDateOrToday(req.body.payment_date);
     const paymentMode = String(req.body.payment_mode || 'CASH').toUpperCase();
-    if (!NON_CREDIT_PAYMENT_MODES.includes(paymentMode)) {
+    if (!PAYMENT_MODES.includes(paymentMode)) {
       throw new HttpError(400, 'Invalid payment mode.');
     }
+    const tenantId = resolvePaymentTenantId(req);
     const referenceNo = optionalText(req.body.reference_no, 120);
     const notes = optionalText(req.body.notes, 1000);
 
     const [result] = await pool.query(
-      `INSERT INTO vendor_payments (tenant_id, vendor_id, payment_date, amount, payment_mode, reference_no, notes, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [vendors[0].tenant_id, vendorId, paymentDate, amount, paymentMode, referenceNo, notes, req.user.id]
+      `INSERT INTO vendor_payments
+       (tenant_id, vendor_id, payment_date, amount, write_off_amount, payment_mode, reference_no, notes, created_by, is_deleted)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      [tenantId, vendorId, paymentDate, amount, writeOffAmount, paymentMode, referenceNo, notes, req.user.id]
     );
 
     const [rows] = await pool.query(`SELECT * FROM vendor_payments WHERE id = ?`, [result.insertId]);
@@ -217,15 +222,60 @@ router.post(
   })
 );
 
-// DELETE /api/vendors/payments/:paymentId
+// PUT /api/vendors/payments/:paymentId - edit existing payout / write-off
+router.put(
+  '/payments/:paymentId',
+  asyncHandler(async (req, res) => {
+    const paymentId = Number(req.params.paymentId);
+    const pool = getPool();
+    const [existing] = await pool.query(`SELECT * FROM vendor_payments WHERE id = ? AND is_deleted = 0`, [paymentId]);
+    if (!existing.length) throw new HttpError(404, 'Payment record not found.');
+    if (!req.user.is_super_admin && Number(existing[0].tenant_id) !== req.user.id) {
+      throw new HttpError(403, 'You can only edit payments recorded by your yard.');
+    }
+
+    const amount = round2(parseNumber(req.body.amount, 'Payment amount', { min: 0, fallback: 0 }));
+    const writeOffAmount = round2(parseNumber(req.body.write_off_amount, 'Write-off / discount', { min: 0, fallback: 0 }));
+    if (amount <= 0 && writeOffAmount <= 0) {
+      throw new HttpError(400, 'Payment amount or Write-off must be greater than 0.');
+    }
+    const paymentDate = parseDateOrToday(req.body.payment_date ?? existing[0].payment_date);
+    const paymentMode = String(req.body.payment_mode || existing[0].payment_mode).toUpperCase();
+    if (!PAYMENT_MODES.includes(paymentMode)) {
+      throw new HttpError(400, 'Invalid payment mode.');
+    }
+    const referenceNo = optionalText(req.body.reference_no, 120);
+    const notes = optionalText(req.body.notes, 1000);
+    const tenantId = req.user.is_super_admin ? resolvePaymentTenantId(req) : existing[0].tenant_id;
+
+    await pool.query(
+      `UPDATE vendor_payments
+       SET tenant_id = ?, payment_date = ?, amount = ?, write_off_amount = ?, payment_mode = ?, reference_no = ?, notes = ?
+       WHERE id = ? AND is_deleted = 0`,
+      [tenantId, paymentDate, amount, writeOffAmount, paymentMode, referenceNo, notes, paymentId]
+    );
+
+    const [rows] = await pool.query(`SELECT * FROM vendor_payments WHERE id = ?`, [paymentId]);
+    res.json({ payment: rows[0] });
+  })
+);
+
+// DELETE /api/vendors/payments/:paymentId (Soft delete)
 router.delete(
   '/payments/:paymentId',
   asyncHandler(async (req, res) => {
     const paymentId = Number(req.params.paymentId);
-    const guard = getRecordTenantGuard(req, 'tenant_id');
     const pool = getPool();
-    const [result] = await pool.query(`DELETE FROM vendor_payments WHERE id = ? AND ${guard.clause}`, [paymentId, ...guard.params]);
-    if (result.affectedRows === 0) throw new HttpError(404, 'Payment record not found.');
+    const [existing] = await pool.query(`SELECT tenant_id FROM vendor_payments WHERE id = ? AND is_deleted = 0`, [paymentId]);
+    if (!existing.length) throw new HttpError(404, 'Payment record not found.');
+    if (!req.user.is_super_admin && Number(existing[0].tenant_id) !== req.user.id) {
+      throw new HttpError(403, 'You can only delete payments recorded by your yard.');
+    }
+
+    await pool.query(
+      `UPDATE vendor_payments SET is_deleted = 1, deleted_at = NOW(), deleted_by = ? WHERE id = ?`,
+      [req.user.id, paymentId]
+    );
     res.json({ message: 'Vendor payment deleted.' });
   })
 );

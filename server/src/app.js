@@ -13,6 +13,7 @@ const customersRoutes = require('./routes/customers.routes');
 const purchasesRoutes = require('./routes/purchases.routes');
 const salesRoutes = require('./routes/sales.routes');
 const accountingRoutes = require('./routes/accounting.routes');
+const vehiclesRoutes = require('./routes/vehicles.routes');
 
 function createApp() {
   const app = express();
@@ -51,6 +52,7 @@ function createApp() {
   app.use('/api/purchases', purchasesRoutes);
   app.use('/api/sales', salesRoutes);
   app.use('/api/accounting', accountingRoutes);
+  app.use('/api/vehicles', vehiclesRoutes);
 
   app.use('/api/*', (req, res) => {
     res.status(404).json({ message: 'API route not found.' });

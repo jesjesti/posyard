@@ -33,12 +33,12 @@ async function requireAuth(req, res, next) {
     const decoded = jwt.verify(token, env.jwt.secret);
     const pool = getPool();
     const [rows] = await pool.query(
-      `SELECT id, name, email, business_name, phone, address, gst_number, is_super_admin, is_active, created_at
+      `SELECT id, name, username, business_name, phone, address, is_super_admin, is_active, is_deleted, created_at
        FROM users WHERE id = ? LIMIT 1`,
       [decoded.sub]
     );
 
-    if (!rows.length || !rows[0].is_active) {
+    if (!rows.length || !rows[0].is_active || rows[0].is_deleted) {
       clearAuthCookie(res);
       return res.status(401).json({ message: 'Your session is no longer valid. Please log in again.' });
     }
@@ -47,11 +47,10 @@ async function requireAuth(req, res, next) {
     req.user = {
       id: Number(user.id),
       name: user.name,
-      email: user.email,
+      username: user.username,
       business_name: user.business_name,
       phone: user.phone,
       address: user.address,
-      gst_number: user.gst_number,
       is_super_admin: Boolean(user.is_super_admin),
       is_active: Boolean(user.is_active),
       created_at: user.created_at,

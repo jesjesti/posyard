@@ -4,6 +4,7 @@ import {
   AppBar,
   Avatar,
   Box,
+  Button,
   Chip,
   Divider,
   Drawer,
@@ -18,7 +19,6 @@ import {
   Select,
   Stack,
   Toolbar,
-  Tooltip,
   Typography,
   useMediaQuery,
   useTheme,
@@ -31,6 +31,7 @@ import PeopleAltRoundedIcon from '@mui/icons-material/PeopleAltRounded';
 import ReceiptLongRoundedIcon from '@mui/icons-material/ReceiptLongRounded';
 import PointOfSaleRoundedIcon from '@mui/icons-material/PointOfSaleRounded';
 import AccountBalanceWalletRoundedIcon from '@mui/icons-material/AccountBalanceWalletRounded';
+import DirectionsCarFilledRoundedIcon from '@mui/icons-material/DirectionsCarFilledRounded';
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import SupervisorAccountRoundedIcon from '@mui/icons-material/SupervisorAccountRounded';
 import FoundationRoundedIcon from '@mui/icons-material/FoundationRounded';
@@ -44,6 +45,7 @@ const NAV_ITEMS = [
   { label: 'Sales & Billing', path: '/sales', icon: <PointOfSaleRoundedIcon /> },
   { label: 'Products & Stock', path: '/products', icon: <Inventory2RoundedIcon /> },
   { label: 'Purchase Orders', path: '/purchases', icon: <ReceiptLongRoundedIcon /> },
+  { label: 'Transport Vehicles', path: '/vehicles', icon: <DirectionsCarFilledRoundedIcon /> },
   { label: 'Vendors', path: '/vendors', icon: <LocalShippingRoundedIcon /> },
   { label: 'Customers', path: '/customers', icon: <PeopleAltRoundedIcon /> },
   { label: 'Accounting', path: '/accounting', icon: <AccountBalanceWalletRoundedIcon /> },
@@ -57,7 +59,7 @@ export default function Layout() {
 
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout, isSuperAdmin, tenants, selectedTenantId, setSelectedTenantId } = useAuth();
+  const { user, logout, isSuperAdmin, yards, selectedTenantId, setSelectedTenantId } = useAuth();
 
   const handleNav = (path) => {
     navigate(path);
@@ -110,7 +112,7 @@ export default function Layout() {
               sx={{
                 mb: 0.75,
                 borderRadius: 2.5,
-                py: 1.25,
+                py: 1.2,
                 px: 1.75,
                 color: active ? '#FFFFFF' : '#CBD5E1',
                 bgcolor: active ? 'rgba(217, 119, 6, 0.22)' : 'transparent',
@@ -125,7 +127,7 @@ export default function Layout() {
               <ListItemIcon sx={{ minWidth: 40, color: active ? '#FBBF24' : '#94A3B8' }}>{item.icon}</ListItemIcon>
               <ListItemText
                 primary={item.label}
-                primaryTypographyProps={{ fontWeight: active ? 700 : 500, fontSize: '0.93rem' }}
+                primaryTypographyProps={{ fontWeight: active ? 700 : 500, fontSize: '0.92rem' }}
               />
             </ListItemButton>
           );
@@ -150,7 +152,7 @@ export default function Layout() {
               <ListItemIcon sx={{ minWidth: 40, color: '#FBBF24' }}>
                 <SupervisorAccountRoundedIcon />
               </ListItemIcon>
-              <ListItemText primary="Manage Tenants" primaryTypographyProps={{ fontWeight: 600, fontSize: '0.92rem' }} />
+              <ListItemText primary="Manage Yards" primaryTypographyProps={{ fontWeight: 600, fontSize: '0.92rem' }} />
             </ListItemButton>
           </>
         )}
@@ -167,14 +169,9 @@ export default function Layout() {
               {user?.name}
             </Typography>
             <Typography variant="caption" noWrap sx={{ color: '#94A3B8', display: 'block' }}>
-              {user?.business_name}
+              @{user?.username}
             </Typography>
           </Box>
-          <Tooltip title="Log out">
-            <IconButton size="small" onClick={handleLogout} sx={{ color: '#CBD5E1', '&:hover': { color: '#FFFFFF' } }}>
-              <LogoutRoundedIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
         </Stack>
       </Box>
     </Box>
@@ -200,13 +197,11 @@ export default function Layout() {
                 <MenuIcon />
               </IconButton>
             )}
-            <Box>
-              <Typography variant="subtitle1" fontWeight={700} color="text.primary" noWrap>
-                {user?.business_name}
-              </Typography>
-            </Box>
+            <Typography variant="subtitle1" fontWeight={700} color="text.primary" noWrap>
+              {user?.business_name}
+            </Typography>
             {isSuperAdmin && (
-              <Chip label="Super Admin" color="secondary" size="small" sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />
+              <Chip label="Head Office" color="secondary" size="small" sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />
             )}
           </Stack>
 
@@ -220,15 +215,25 @@ export default function Layout() {
                   value={selectedTenantId}
                   onChange={(e) => setSelectedTenantId(e.target.value)}
                 >
-                  <MenuItem value="all">All Tenants (Combined)</MenuItem>
-                  {tenants.map((t) => (
+                  <MenuItem value="all">All Yards (Consolidated)</MenuItem>
+                  {yards.map((t) => (
                     <MenuItem key={t.id} value={String(t.id)}>
-                      {t.business_name} ({t.name})
+                      {t.business_name}
                     </MenuItem>
                   ))}
                 </Select>
               </FormControl>
             )}
+
+            <Button
+              variant="outlined"
+              color="error"
+              startIcon={<LogoutRoundedIcon />}
+              onClick={handleLogout}
+              sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
+            >
+              Logout
+            </Button>
           </Stack>
         </Toolbar>
       </AppBar>

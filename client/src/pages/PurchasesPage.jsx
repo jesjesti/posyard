@@ -13,7 +13,6 @@ import {
   FormControlLabel,
   Grid,
   IconButton,
-  InputAdornment,
   MenuItem,
   Paper,
   Stack,
@@ -29,32 +28,35 @@ import {
 } from '@mui/material';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
-import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded';
 import CancelRoundedIcon from '@mui/icons-material/CancelRounded';
+import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded';
 import api, { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDate, formatQty, todayInput } from '../utils/format';
 import PageHeader from '../components/PageHeader';
+import TableToolbar from '../components/TableToolbar';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
 
 const emptyItem = () => ({ product_id: '', quantity: '', unit_price: '' });
 
 export default function PurchasesPage() {
-  const { tenantParams, selectedTenantId, showTenantColumn } = useAuth();
+  const { tenantParams, selectedTenantId, showTenantColumn, isSuperAdmin, yards } = useAuth();
   const { showSuccess, showError } = useToast();
 
   const [purchases, setPurchases] = useState([]);
   const [vendors, setVendors] = useState([]);
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState('');
+  const [vendorFilter, setVendorFilter] = useState('');
   const [loading, setLoading] = useState(true);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
+    tenant_id: '',
     vendor_id: '',
     order_date: todayInput(),
     vehicle_number: '',
@@ -68,12 +70,19 @@ export default function PurchasesPage() {
 
   const [viewModal, setViewModal] = useState({ open: false, data: null, loading: false });
   const [cancelConfirm, setCancelConfirm] = useState({ open: false, po: null, loading: false });
+  const [deleteConfirm, setDeleteConfirm] = useState({ open: false, po: null, loading: false });
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       const [poRes, vRes, pRes] = await Promise.all([
-        api.get('/purchases', { params: { ...tenantParams, search: search || undefined } }),
+        api.get('/purchases', {
+          params: {
+            ...tenantParams,
+            search: search || undefined,
+            vendorId: vendorFilter || undefined,
+          },
+        }),
         api.get('/vendors', { params: tenantParams }),
         api.get('/products', { params: tenantParams }),
       ]);
@@ -85,7 +94,7 @@ export default function PurchasesPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedTenantId, search]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedTenantId, search, vendorFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const timer = setTimeout(loadAll, 200);
@@ -94,6 +103,7 @@ export default function PurchasesPage() {
 
   const openCreate = () => {
     setForm({
+      tenant_id: isSuperAdmin ? (selectedTenantId !== 'all' ? selectedTenantId : '') : '',
       vendor_id: '',
       order_date: todayInput(),
       vehicle_number: '',
@@ -106,11 +116,6 @@ export default function PurchasesPage() {
     });
     setCreateOpen(true);
   };
-
-  const selectedVendor = vendors.find((v) => String(v.id) === String(form.vendor_id));
-  const availableProducts = selectedVendor
-    ? products.filter((p) => Number(p.tenant_id) === Number(selectedVendor.tenant_id))
-    : products;
 
   const updateItem = (idx, patch) => {
     setForm((prev) => ({
@@ -137,7 +142,7 @@ export default function PurchasesPage() {
     setSaving(true);
     try {
       await api.post('/purchases', form);
-      showSuccess('Purchase order saved and stock added automatically.');
+      showSuccess('Purchase order saved and yard stock added.');
       setCreateOpen(false);
       loadAll();
     } catch (err) {
@@ -162,12 +167,25 @@ export default function PurchasesPage() {
     setCancelConfirm((p) => ({ ...p, loading: true }));
     try {
       await api.post(`/purchases/${cancelConfirm.po.id}/cancel`);
-      showSuccess('Purchase order cancelled and stock reversed.');
+      showSuccess('Purchase order cancelled and yard stock reversed.');
       setCancelConfirm({ open: false, po: null, loading: false });
       loadAll();
     } catch (err) {
       showError(getErrorMessage(err));
       setCancelConfirm((p) => ({ ...p, loading: false }));
+    }
+  };
+
+  const handleDelete = async () => {
+    setDeleteConfirm((p) => ({ ...p, loading: true }));
+    try {
+      await api.delete(`/purchases/${deleteConfirm.po.id}`);
+      showSuccess('Purchase order deleted.');
+      setDeleteConfirm({ open: false, po: null, loading: false });
+      loadAll();
+    } catch (err) {
+      showError(getErrorMessage(err));
+      setDeleteConfirm((p) => ({ ...p, loading: false }));
     }
   };
 
@@ -185,8 +203,8 @@ export default function PurchasesPage() {
         onAction={openCreate}
       />
 
-      <Grid container spacing={2} sx={{ mb: 2.5 }} alignItems="center">
-        <Grid item xs={12} sm={3}>
+      <Grid container spacing={2} sx={{ mb: 2.5 }}>
+        <Grid item xs={12} sm={6}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
               TOTAL ORDERS
@@ -194,7 +212,7 @@ export default function PurchasesPage() {
             <Typography variant="h6">{purchases.length}</Typography>
           </Paper>
         </Grid>
-        <Grid item xs={12} sm={3}>
+        <Grid item xs={12} sm={6}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
               RECEIVED VALUE
@@ -204,25 +222,32 @@ export default function PurchasesPage() {
             </Typography>
           </Paper>
         </Grid>
-        <Grid item xs={12} sm={6}>
-          <TextField
-            placeholder="Search PO #, vendor, vehicle number, or driver..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            size="medium"
-            sx={{ bgcolor: '#FFFFFF' }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchRoundedIcon color="action" />
-                </InputAdornment>
-              ),
-            }}
-          />
-        </Grid>
       </Grid>
 
       <Card>
+        <TableToolbar
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search PO #, vendor, vehicle #, or driver..."
+          countLabel={`${purchases.length} order(s)`}
+          filters={
+            <TextField
+              select
+              size="small"
+              label="Vendor"
+              value={vendorFilter}
+              onChange={(e) => setVendorFilter(e.target.value)}
+              sx={{ minWidth: 180, bgcolor: '#FFFFFF' }}
+            >
+              <MenuItem value="">All Vendors</MenuItem>
+              {vendors.map((v) => (
+                <MenuItem key={v.id} value={String(v.id)}>
+                  {v.name}
+                </MenuItem>
+              ))}
+            </TextField>
+          }
+        />
         <TableContainer>
           <Table>
             <TableHead>
@@ -243,7 +268,7 @@ export default function PurchasesPage() {
                 <TableRow>
                   <TableCell colSpan={showTenantColumn ? 9 : 8} align="center" sx={{ py: 5 }}>
                     <Typography color="text.secondary">
-                      No purchase orders yet. Click "New Purchase Order" when material arrives at your yard.
+                      No purchase orders yet. Click "New Purchase Order" when material arrives at a yard.
                     </Typography>
                   </TableCell>
                 </TableRow>
@@ -285,15 +310,16 @@ export default function PurchasesPage() {
                       </Tooltip>
                       {po.status === 'RECEIVED' && (
                         <Tooltip title="Cancel PO & Reverse Stock">
-                          <IconButton
-                            size="small"
-                            color="error"
-                            onClick={() => setCancelConfirm({ open: true, po, loading: false })}
-                          >
+                          <IconButton size="small" color="warning" onClick={() => setCancelConfirm({ open: true, po, loading: false })}>
                             <CancelRoundedIcon fontSize="small" />
                           </IconButton>
                         </Tooltip>
                       )}
+                      <Tooltip title="Delete PO">
+                        <IconButton size="small" color="error" onClick={() => setDeleteConfirm({ open: true, po, loading: false })}>
+                          <DeleteRoundedIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
                     </TableCell>
                   </TableRow>
                 ))
@@ -308,33 +334,51 @@ export default function PurchasesPage() {
         <Box component="form" onSubmit={handleSubmit}>
           <DialogTitle sx={{ fontWeight: 700 }}>New Purchase Order (Stock In)</DialogTitle>
           <DialogContent dividers>
-            <Alert severity="info" sx={{ mb: 2 }}>
-              Saving this Purchase Order automatically adds the quantity to product stock. Vendor payout is tracked separately in the <strong>Vendors</strong> screen.
-            </Alert>
-
-            {vendors.length === 0 || products.length === 0 ? (
+            {isSuperAdmin && yards.length === 0 ? (
+              <Alert severity="warning">
+                Head Office cannot record purchases directly. Please create a Yard account first under <strong>Manage Yards</strong>.
+              </Alert>
+            ) : vendors.length === 0 || products.length === 0 ? (
               <Alert severity="warning">
                 Please add at least one <strong>Vendor</strong> and one <strong>Product</strong> before creating a purchase order.
               </Alert>
             ) : (
               <>
                 <Grid container spacing={2} sx={{ mb: 2.5 }}>
-                  <Grid item xs={12} sm={6}>
+                  {isSuperAdmin && (
+                    <Grid item xs={12} sm={4}>
+                      <TextField
+                        select
+                        label="Select Yard *"
+                        value={form.tenant_id}
+                        onChange={(e) => setForm({ ...form, tenant_id: e.target.value })}
+                        required
+                        helperText="Required for Head Office"
+                      >
+                        {yards.map((y) => (
+                          <MenuItem key={y.id} value={String(y.id)}>
+                            {y.business_name}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                    </Grid>
+                  )}
+                  <Grid item xs={12} sm={isSuperAdmin ? 4 : 6}>
                     <TextField
                       select
                       label="Select Vendor *"
                       value={form.vendor_id}
-                      onChange={(e) => setForm({ ...form, vendor_id: e.target.value, items: [emptyItem()] })}
+                      onChange={(e) => setForm({ ...form, vendor_id: e.target.value })}
                       required
                     >
                       {vendors.map((v) => (
                         <MenuItem key={v.id} value={String(v.id)}>
-                          {v.name} {showTenantColumn ? `(${v.tenant_name})` : ''}
+                          {v.name}
                         </MenuItem>
                       ))}
                     </TextField>
                   </Grid>
-                  <Grid item xs={12} sm={6}>
+                  <Grid item xs={12} sm={isSuperAdmin ? 4 : 6}>
                     <TextField
                       label="Purchase Date *"
                       type="date"
@@ -391,6 +435,7 @@ export default function PurchasesPage() {
 
                 <Stack spacing={1.5}>
                   {form.items.map((item, idx) => {
+                    const prod = products.find((p) => String(p.id) === String(item.product_id));
                     const lineTotal = Number(item.quantity || 0) * Number(item.unit_price || 0);
                     return (
                       <Paper key={idx} variant="outlined" sx={{ p: 1.5, bgcolor: '#F8FAFC' }}>
@@ -404,16 +449,16 @@ export default function PurchasesPage() {
                               required
                               sx={{ bgcolor: '#FFFFFF' }}
                             >
-                              {availableProducts.map((p) => (
+                              {products.map((p) => (
                                 <MenuItem key={p.id} value={String(p.id)}>
-                                  {p.name} ({p.unit}) — Stock: {formatQty(p.stock_qty)}
+                                  {p.name} ({p.unit})
                                 </MenuItem>
                               ))}
                             </TextField>
                           </Grid>
                           <Grid item xs={6} sm={2.5}>
                             <TextField
-                              label="Quantity *"
+                              label={prod ? `Qty (${prod.unit}) *` : 'Quantity *'}
                               type="number"
                               inputProps={{ step: '0.001', min: '0.001' }}
                               value={item.quantity}
@@ -424,7 +469,7 @@ export default function PurchasesPage() {
                           </Grid>
                           <Grid item xs={6} sm={2.5}>
                             <TextField
-                              label="Rate at Purchase (₹) *"
+                              label="Rate (₹) *"
                               type="number"
                               inputProps={{ step: '0.01', min: '0' }}
                               value={item.unit_price}
@@ -463,7 +508,7 @@ export default function PurchasesPage() {
                       onChange={(e) => setForm({ ...form, update_product_cost: e.target.checked })}
                     />
                   }
-                  label="Also update each product's Purchase Cost & Selling Price (keeping its Margin %)"
+                  label="Also update each product's Cost & Selling Price (keeping its margin setting)"
                 />
 
                 <Grid container spacing={2} sx={{ mt: 0.5 }} alignItems="center">
@@ -472,7 +517,6 @@ export default function PurchasesPage() {
                       label="Comments / Load Notes"
                       multiline
                       rows={2}
-                      placeholder="e.g., Full lorry load, weighbridge slip attached..."
                       value={form.comments}
                       onChange={(e) => setForm({ ...form, comments: e.target.value })}
                     />
@@ -499,7 +543,7 @@ export default function PurchasesPage() {
               type="submit"
               variant="contained"
               size="large"
-              disabled={saving || vendors.length === 0 || products.length === 0}
+              disabled={saving || vendors.length === 0 || products.length === 0 || (isSuperAdmin && yards.length === 0)}
             >
               {saving ? 'Saving PO...' : 'Save Purchase Order'}
             </Button>
@@ -521,14 +565,14 @@ export default function PurchasesPage() {
                 <Grid item xs={12} sm={6}>
                   <Paper variant="outlined" sx={{ p: 2 }}>
                     <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                      VENDOR
+                      VENDOR & YARD
                     </Typography>
                     <Typography variant="subtitle1" fontWeight={700}>
                       {viewModal.data.vendor_name}
                     </Typography>
-                    <Typography variant="body2">{viewModal.data.vendor_phone || ''}</Typography>
+                    <Typography variant="body2">Yard: {viewModal.data.tenant_name}</Typography>
                     <Typography variant="body2" color="text.secondary">
-                      {viewModal.data.vendor_address || ''}
+                      {viewModal.data.vendor_phone || ''}
                     </Typography>
                   </Paper>
                 </Grid>
@@ -544,10 +588,7 @@ export default function PurchasesPage() {
                       <strong>Vehicle #:</strong> {viewModal.data.vehicle_number || '—'}
                     </Typography>
                     <Typography variant="body2">
-                      <strong>Driver:</strong> {viewModal.data.driver_name || '—'} {viewModal.data.driver_phone ? `(${viewModal.data.driver_phone})` : ''}
-                    </Typography>
-                    <Typography variant="body2">
-                      <strong>Transporter:</strong> {viewModal.data.transporter_name || '—'}
+                      <strong>Driver:</strong> {viewModal.data.driver_name || '—'}
                     </Typography>
                   </Paper>
                 </Grid>
@@ -558,7 +599,7 @@ export default function PurchasesPage() {
                   <TableRow>
                     <TableCell>Product</TableCell>
                     <TableCell align="right">Quantity</TableCell>
-                    <TableCell align="right">Purchase Rate</TableCell>
+                    <TableCell align="right">Rate</TableCell>
                     <TableCell align="right">Total</TableCell>
                   </TableRow>
                 </TableHead>
@@ -578,26 +619,14 @@ export default function PurchasesPage() {
                 </TableBody>
               </Table>
 
-              <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems="flex-start" spacing={2}>
-                <Box>
-                  {viewModal.data.comments && (
-                    <>
-                      <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                        COMMENTS
-                      </Typography>
-                      <Typography variant="body2">{viewModal.data.comments}</Typography>
-                    </>
-                  )}
-                </Box>
-                <Paper variant="outlined" sx={{ p: 2, minWidth: 220, textAlign: 'right' }}>
-                  <Typography variant="caption" color="text.secondary">
-                    GRAND TOTAL
-                  </Typography>
-                  <Typography variant="h5" color="primary.main">
-                    {formatCurrency(viewModal.data.total_amount)}
-                  </Typography>
-                </Paper>
-              </Stack>
+              <Paper variant="outlined" sx={{ p: 2, alignSelf: 'flex-end', minWidth: 220, textAlign: 'right' }}>
+                <Typography variant="caption" color="text.secondary">
+                  GRAND TOTAL
+                </Typography>
+                <Typography variant="h5" color="primary.main">
+                  {formatCurrency(viewModal.data.total_amount)}
+                </Typography>
+              </Paper>
             </Stack>
           )}
         </DialogContent>
@@ -611,11 +640,22 @@ export default function PurchasesPage() {
       <ConfirmDialog
         open={cancelConfirm.open}
         title="Cancel Purchase Order"
-        message={`Cancel PO "${cancelConfirm.po?.po_number}"? The added stock quantities will be deducted back.`}
+        message={`Cancel PO "${cancelConfirm.po?.po_number}"? Added yard stock will be reversed.`}
         confirmLabel="Cancel PO"
+        confirmColor="warning"
         loading={cancelConfirm.loading}
         onClose={() => setCancelConfirm({ open: false, po: null, loading: false })}
         onConfirm={handleCancel}
+      />
+
+      <ConfirmDialog
+        open={deleteConfirm.open}
+        title="Delete Purchase Order"
+        message={`Soft delete PO "${deleteConfirm.po?.po_number}"?`}
+        confirmLabel="Delete"
+        loading={deleteConfirm.loading}
+        onClose={() => setDeleteConfirm({ open: false, po: null, loading: false })}
+        onConfirm={handleDelete}
       />
     </Box>
   );

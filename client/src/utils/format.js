@@ -27,17 +27,16 @@ export function todayInput() {
   return new Date().toISOString().slice(0, 10);
 }
 
+export const PAYMENT_MODES = ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'CARD', 'OTHER'];
+
 export const PAYMENT_MODE_LABELS = {
   CASH: 'Cash',
   UPI: 'UPI / QR',
   BANK_TRANSFER: 'Bank Transfer',
   CHEQUE: 'Cheque',
   CARD: 'Card',
-  CREDIT: 'Full Credit',
   OTHER: 'Other',
 };
-
-export const NON_CREDIT_MODES = ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'CARD', 'OTHER'];
 
 export const CUSTOMER_TYPE_LABELS = {
   WALK_IN: 'Walk-in',
@@ -45,7 +44,9 @@ export const CUSTOMER_TYPE_LABELS = {
   DRIVER: 'Vehicle Driver',
 };
 
-export const PRODUCT_UNITS = ['Bag', 'Ton', 'CFT', 'Sq.Ft', 'Piece', 'Load', 'Kg', 'Meter', 'Bundle', 'Unit'];
+export const PRODUCT_UNITS = ['Foot', 'Ton', 'Unit', 'Bag', 'Load', 'Piece'];
+
+export const VEHICLE_TYPES = ['Tipper', 'Lorry', 'Pickup', 'Tractor', 'Mini Truck', 'Trailer', 'Other'];
 
 export const ACCOUNTING_CATEGORIES = [
   'Food & Tea',
@@ -58,5 +59,5 @@ export const ACCOUNTING_CATEGORIES = [
   'Vehicle Maintenance',
   'Office Supplies',
   'Other Income',
-  'Miscellaneous',
+  'Other',
 ];

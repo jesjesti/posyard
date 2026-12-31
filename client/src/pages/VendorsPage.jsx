@@ -12,7 +12,6 @@ import {
   Divider,
   Grid,
   IconButton,
-  InputAdornment,
   MenuItem,
   Paper,
   Stack,
@@ -31,14 +30,14 @@ import {
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded';
-import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import PaymentsRoundedIcon from '@mui/icons-material/PaymentsRounded';
 import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded';
 import api, { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { formatCurrency, formatDate, NON_CREDIT_MODES, PAYMENT_MODE_LABELS, todayInput } from '../utils/format';
+import { formatCurrency, formatDate, PAYMENT_MODE_LABELS, PAYMENT_MODES, todayInput } from '../utils/format';
 import PageHeader from '../components/PageHeader';
+import TableToolbar from '../components/TableToolbar';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
 
@@ -47,7 +46,6 @@ const emptyVendor = {
   contact_person: '',
   phone: '',
   email: '',
-  gst_number: '',
   supplied_products: '',
   address: '',
   notes: '',
@@ -56,13 +54,15 @@ const emptyVendor = {
 const emptyPayment = {
   payment_date: todayInput(),
   amount: '',
+  write_off_amount: '0',
   payment_mode: 'CASH',
+  tenant_id: 'head_office',
   reference_no: '',
   notes: '',
 };
 
 export default function VendorsPage() {
-  const { tenantParams, selectedTenantId, showTenantColumn, isSuperAdmin, tenants } = useAuth();
+  const { tenantParams, selectedTenantId, isSuperAdmin, yards } = useAuth();
   const { showSuccess, showError } = useToast();
 
   const [vendors, setVendors] = useState([]);
@@ -73,7 +73,7 @@ export default function VendorsPage() {
   const [vendorForm, setVendorForm] = useState(emptyVendor);
   const [saving, setSaving] = useState(false);
 
-  const [payModal, setPayModal] = useState({ open: false, vendor: null });
+  const [payModal, setPayModal] = useState({ open: false, vendor: null, editingPayment: null });
   const [payForm, setPayForm] = useState(emptyPayment);
 
   const [ledgerModal, setLedgerModal] = useState({ open: false, data: null, loading: false, tab: 0 });
@@ -98,10 +98,7 @@ export default function VendorsPage() {
   }, [loadVendors]);
 
   const openAdd = () => {
-    setVendorForm({
-      ...emptyVendor,
-      tenant_id: selectedTenantId !== 'all' ? selectedTenantId : '',
-    });
+    setVendorForm(emptyVendor);
     setVendorModal({ open: true, editing: null });
   };
 
@@ -111,7 +108,6 @@ export default function VendorsPage() {
       contact_person: vendor.contact_person || '',
       phone: vendor.phone || '',
       email: vendor.email || '',
-      gst_number: vendor.gst_number || '',
       supplied_products: vendor.supplied_products || '',
       address: vendor.address || '',
       notes: vendor.notes || '',
@@ -139,27 +135,51 @@ export default function VendorsPage() {
     }
   };
 
-  const openPayment = (vendor) => {
-    setPayForm({
-      payment_date: todayInput(),
-      amount: Number(vendor.balance_due) > 0 ? String(Number(vendor.balance_due).toFixed(2)) : '',
-      payment_mode: 'CASH',
-      reference_no: '',
-      notes: '',
-    });
-    setPayModal({ open: true, vendor });
+  const openPayment = (vendor, editingPayment = null) => {
+    if (editingPayment) {
+      setPayForm({
+        payment_date: String(editingPayment.payment_date).slice(0, 10),
+        amount: String(editingPayment.amount ?? 0),
+        write_off_amount: String(editingPayment.write_off_amount ?? 0),
+        payment_mode: editingPayment.payment_mode,
+        tenant_id: editingPayment.tenant_id ? String(editingPayment.tenant_id) : 'head_office',
+        reference_no: editingPayment.reference_no || '',
+        notes: editingPayment.notes || '',
+      });
+    } else {
+      setPayForm({
+        payment_date: todayInput(),
+        amount: Number(vendor.balance_due) > 0 ? String(Number(vendor.balance_due).toFixed(2)) : '',
+        write_off_amount: '0',
+        payment_mode: 'CASH',
+        tenant_id: selectedTenantId !== 'all' ? selectedTenantId : 'head_office',
+        reference_no: '',
+        notes: '',
+      });
+    }
+    setPayModal({ open: true, vendor, editingPayment });
   };
 
   const handleSavePayment = async (e) => {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.post(`/vendors/${payModal.vendor.id}/payments`, payForm);
-      showSuccess('Vendor payment recorded.');
-      setPayModal({ open: false, vendor: null });
+      const payload = {
+        ...payForm,
+        tenant_id: isSuperAdmin ? payForm.tenant_id : undefined,
+      };
+      if (payModal.editingPayment) {
+        await api.put(`/vendors/payments/${payModal.editingPayment.id}`, payload);
+        showSuccess('Vendor payment updated.');
+      } else {
+        await api.post(`/vendors/${payModal.vendor.id}/payments`, payload);
+        showSuccess('Vendor payment recorded.');
+      }
+      const vendor = payModal.vendor;
+      setPayModal({ open: false, vendor: null, editingPayment: null });
       loadVendors();
-      if (ledgerModal.open && ledgerModal.data?.vendor?.id === payModal.vendor.id) {
-        openLedger(payModal.vendor);
+      if (ledgerModal.open && ledgerModal.data?.vendor?.id === vendor.id) {
+        openLedger(vendor);
       }
     } catch (err) {
       showError(getErrorMessage(err));
@@ -171,7 +191,7 @@ export default function VendorsPage() {
   const openLedger = async (vendor) => {
     setLedgerModal({ open: true, data: null, loading: true, tab: 0 });
     try {
-      const { data } = await api.get(`/vendors/${vendor.id}/ledger`);
+      const { data } = await api.get(`/vendors/${vendor.id}/ledger`, { params: tenantParams });
       setLedgerModal({ open: true, data, loading: false, tab: 0 });
     } catch (err) {
       showError(getErrorMessage(err));
@@ -208,12 +228,13 @@ export default function VendorsPage() {
   };
 
   const totalPayable = vendors.reduce((sum, v) => sum + Math.max(0, Number(v.balance_due)), 0);
+  const totalWriteOff = vendors.reduce((sum, v) => sum + Number(v.total_write_off || 0), 0);
 
   return (
     <Box>
       <PageHeader
         title="Vendors & Suppliers"
-        subtitle="Manage suppliers, track pending credit balances, and save manual payouts."
+        subtitle="Common supplier directory across all yards. Track purchases, manual payouts, write-off discounts, and balances."
         actionLabel="Add Vendor"
         actionIcon={<AddRoundedIcon />}
         onAction={openAdd}
@@ -231,7 +252,7 @@ export default function VendorsPage() {
         <Grid item xs={12} sm={4}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
-              TOTAL PENDING TO PAY
+              PENDING TO PAY {isSuperAdmin && selectedTenantId === 'all' ? '(CONSOLIDATED)' : '(THIS YARD)'}
             </Typography>
             <Typography variant="h6" color="error.main">
               {formatCurrency(totalPayable)}
@@ -239,34 +260,34 @@ export default function VendorsPage() {
           </Paper>
         </Grid>
         <Grid item xs={12} sm={4}>
-          <TextField
-            placeholder="Search vendor name, phone, or materials..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            size="medium"
-            sx={{ bgcolor: '#FFFFFF', height: '100%', justifyContent: 'center' }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchRoundedIcon color="action" />
-                </InputAdornment>
-              ),
-            }}
-          />
+          <Paper variant="outlined" sx={{ p: 2 }}>
+            <Typography variant="caption" color="text.secondary" fontWeight={600}>
+              TOTAL WRITE-OFF / DISCOUNTS
+            </Typography>
+            <Typography variant="h6" color="primary.main">
+              {formatCurrency(totalWriteOff)}
+            </Typography>
+          </Paper>
         </Grid>
       </Grid>
 
       <Card>
+        <TableToolbar
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search vendor name, phone, contact, or materials..."
+          countLabel={`${vendors.length} vendor(s)`}
+        />
         <TableContainer>
           <Table>
             <TableHead>
               <TableRow>
                 <TableCell>Vendor Name</TableCell>
-                {showTenantColumn && <TableCell>Yard</TableCell>}
                 <TableCell>Contact / Phone</TableCell>
                 <TableCell>Materials Supplied</TableCell>
-                <TableCell align="right">Total Purchased</TableCell>
-                <TableCell align="right">Paid So Far</TableCell>
+                <TableCell align="right">Purchased</TableCell>
+                <TableCell align="right">Paid</TableCell>
+                <TableCell align="right">Write-off</TableCell>
                 <TableCell align="right">Balance Due</TableCell>
                 <TableCell align="right">Actions</TableCell>
               </TableRow>
@@ -274,7 +295,7 @@ export default function VendorsPage() {
             <TableBody>
               {!loading && vendors.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={showTenantColumn ? 8 : 7} align="center" sx={{ py: 5 }}>
+                  <TableCell colSpan={8} align="center" sx={{ py: 5 }}>
                     <Typography color="text.secondary">
                       No vendors found. Click "Add Vendor" to add your first material supplier.
                     </Typography>
@@ -289,13 +310,7 @@ export default function VendorsPage() {
                         <Typography fontWeight={600} variant="body2">
                           {v.name}
                         </Typography>
-                        {v.gst_number && (
-                          <Typography variant="caption" color="text.secondary">
-                            GST: {v.gst_number}
-                          </Typography>
-                        )}
                       </TableCell>
-                      {showTenantColumn && <TableCell>{v.tenant_name}</TableCell>}
                       <TableCell>
                         <Typography variant="body2">{v.contact_person || '—'}</Typography>
                         <Typography variant="caption" color="text.secondary">
@@ -311,6 +326,9 @@ export default function VendorsPage() {
                       <TableCell align="right" sx={{ color: 'success.main', fontWeight: 600 }}>
                         {formatCurrency(v.total_paid)}
                       </TableCell>
+                      <TableCell align="right" sx={{ color: 'info.main', fontWeight: 600 }}>
+                        {formatCurrency(v.total_write_off)}
+                      </TableCell>
                       <TableCell align="right">
                         <Chip
                           size="small"
@@ -319,18 +337,16 @@ export default function VendorsPage() {
                         />
                       </TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                        <Tooltip title="Record Payment">
-                          <Button
-                            size="small"
-                            variant="contained"
-                            color="success"
-                            startIcon={<PaymentsRoundedIcon />}
-                            onClick={() => openPayment(v)}
-                            sx={{ mr: 0.75 }}
-                          >
-                            Pay
-                          </Button>
-                        </Tooltip>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          color="success"
+                          startIcon={<PaymentsRoundedIcon />}
+                          onClick={() => openPayment(v)}
+                          sx={{ mr: 0.75 }}
+                        >
+                          Pay
+                        </Button>
                         <Tooltip title="Payout & PO History">
                           <IconButton size="small" color="primary" onClick={() => openLedger(v)}>
                             <HistoryRoundedIcon fontSize="small" />
@@ -362,24 +378,6 @@ export default function VendorsPage() {
           <DialogTitle sx={{ fontWeight: 700 }}>{vendorModal.editing ? 'Edit Vendor' : 'Add New Vendor'}</DialogTitle>
           <DialogContent dividers>
             <Grid container spacing={2} sx={{ pt: 0.5 }}>
-              {isSuperAdmin && !vendorModal.editing && (
-                <Grid item xs={12}>
-                  <TextField
-                    select
-                    label="Assign to Yard / Tenant"
-                    value={vendorForm.tenant_id || ''}
-                    onChange={(e) => setVendorForm({ ...vendorForm, tenant_id: e.target.value })}
-                    helperText="Leave blank to assign to your own account"
-                  >
-                    <MenuItem value="">My Account</MenuItem>
-                    {tenants.map((t) => (
-                      <MenuItem key={t.id} value={String(t.id)}>
-                        {t.business_name} ({t.name})
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                </Grid>
-              )}
               <Grid item xs={12} sm={6}>
                 <TextField
                   label="Vendor / Supplier Name *"
@@ -404,28 +402,21 @@ export default function VendorsPage() {
               </Grid>
               <Grid item xs={12} sm={6}>
                 <TextField
-                  label="GST Number"
-                  value={vendorForm.gst_number}
-                  onChange={(e) => setVendorForm({ ...vendorForm, gst_number: e.target.value })}
-                />
-              </Grid>
-              <Grid item xs={12}>
-                <TextField
-                  label="Products / Materials Supplied"
-                  placeholder="e.g., Cement, Sand, 20mm Jelly, Steel Rods"
-                  value={vendorForm.supplied_products}
-                  onChange={(e) => setVendorForm({ ...vendorForm, supplied_products: e.target.value })}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <TextField
                   label="Email"
                   type="email"
                   value={vendorForm.email}
                   onChange={(e) => setVendorForm({ ...vendorForm, email: e.target.value })}
                 />
               </Grid>
-              <Grid item xs={12} sm={6}>
+              <Grid item xs={12}>
+                <TextField
+                  label="Products / Materials Supplied"
+                  placeholder="e.g., M-Sand, 20mm Metal, Granite, Cement"
+                  value={vendorForm.supplied_products}
+                  onChange={(e) => setVendorForm({ ...vendorForm, supplied_products: e.target.value })}
+                />
+              </Grid>
+              <Grid item xs={12}>
                 <TextField
                   label="Address"
                   value={vendorForm.address}
@@ -454,12 +445,14 @@ export default function VendorsPage() {
         </Box>
       </Dialog>
 
-      {/* Record Manual Payment Popup */}
-      <Dialog open={payModal.open} onClose={() => setPayModal({ open: false, vendor: null })} maxWidth="xs" fullWidth>
+      {/* Record / Edit Vendor Payment & Write-off Popup */}
+      <Dialog open={payModal.open} onClose={() => setPayModal({ open: false, vendor: null, editingPayment: null })} maxWidth="xs" fullWidth>
         <Box component="form" onSubmit={handleSavePayment}>
-          <DialogTitle sx={{ fontWeight: 700 }}>Record Vendor Payment</DialogTitle>
+          <DialogTitle sx={{ fontWeight: 700 }}>
+            {payModal.editingPayment ? 'Edit Vendor Payment' : 'Record Vendor Payment'}
+          </DialogTitle>
           <DialogContent dividers>
-            {payModal.vendor && (
+            {payModal.vendor && !payModal.editingPayment && (
               <Alert severity="info" sx={{ mb: 2 }}>
                 Paying <strong>{payModal.vendor.name}</strong>
                 <br />
@@ -467,6 +460,21 @@ export default function VendorsPage() {
               </Alert>
             )}
             <Stack spacing={2}>
+              {isSuperAdmin && (
+                <TextField
+                  select
+                  label="Paid From"
+                  value={payForm.tenant_id}
+                  onChange={(e) => setPayForm({ ...payForm, tenant_id: e.target.value })}
+                >
+                  <MenuItem value="head_office">Head Office (Consolidated)</MenuItem>
+                  {yards.map((y) => (
+                    <MenuItem key={y.id} value={String(y.id)}>
+                      {y.business_name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
               <TextField
                 label="Payment Date *"
                 type="date"
@@ -476,20 +484,35 @@ export default function VendorsPage() {
                 required
               />
               <TextField
-                label="Amount Paid (₹) *"
+                label="Amount Paid (₹)"
                 type="number"
-                inputProps={{ step: '0.01', min: '0.01' }}
+                inputProps={{ step: '0.01', min: '0' }}
                 value={payForm.amount}
                 onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })}
-                required
               />
+              <TextField
+                label="Write-off / Discount (₹)"
+                type="number"
+                inputProps={{ step: '0.01', min: '0' }}
+                value={payForm.write_off_amount}
+                onChange={(e) => setPayForm({ ...payForm, write_off_amount: e.target.value })}
+                helperText="Discount waived by vendor (reduces balance without paying cash)"
+              />
+              <Paper variant="outlined" sx={{ p: 1.25, bgcolor: '#F8FAFC' }}>
+                <Typography variant="caption" color="text.secondary">
+                  Total Settled (Paid + Write-off):
+                </Typography>
+                <Typography variant="subtitle1" fontWeight={700} color="success.main">
+                  {formatCurrency(Number(payForm.amount || 0) + Number(payForm.write_off_amount || 0))}
+                </Typography>
+              </Paper>
               <TextField
                 select
                 label="Payment Mode"
                 value={payForm.payment_mode}
                 onChange={(e) => setPayForm({ ...payForm, payment_mode: e.target.value })}
               >
-                {NON_CREDIT_MODES.map((m) => (
+                {PAYMENT_MODES.map((m) => (
                   <MenuItem key={m} value={m}>
                     {PAYMENT_MODE_LABELS[m]}
                   </MenuItem>
@@ -504,30 +527,30 @@ export default function VendorsPage() {
                 label="Notes"
                 multiline
                 rows={2}
-                placeholder="e.g., Single settlement for April supplies"
+                placeholder="e.g., Discount settled on bulk order"
                 value={payForm.notes}
                 onChange={(e) => setPayForm({ ...payForm, notes: e.target.value })}
               />
             </Stack>
           </DialogContent>
           <DialogActions sx={{ px: 3, py: 2 }}>
-            <Button onClick={() => setPayModal({ open: false, vendor: null })} color="inherit" variant="outlined">
+            <Button onClick={() => setPayModal({ open: false, vendor: null, editingPayment: null })} color="inherit" variant="outlined">
               Cancel
             </Button>
             <Button type="submit" variant="contained" color="success" disabled={saving}>
-              {saving ? 'Saving...' : 'Save Payment'}
+              {saving ? 'Saving...' : payModal.editingPayment ? 'Update Payment' : 'Save Payment'}
             </Button>
           </DialogActions>
         </Box>
       </Dialog>
 
-      {/* Vendor Payout & PO History Popup */}
+      {/* Vendor Ledger Popup */}
       <Dialog open={ledgerModal.open} onClose={() => setLedgerModal({ open: false, data: null, loading: false, tab: 0 })} maxWidth="md" fullWidth>
         <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Box>
             <Typography variant="h6">{ledgerModal.data?.vendor?.name || 'Vendor History'}</Typography>
             <Typography variant="body2" color="text.secondary">
-              Purchase orders and manual payout history
+              {ledgerModal.data?.scope_label}
             </Typography>
           </Box>
           {ledgerModal.data?.vendor && (
@@ -547,31 +570,33 @@ export default function VendorsPage() {
           ) : (
             <>
               <Grid container spacing={2} sx={{ mb: 2 }}>
-                <Grid item xs={4}>
+                <Grid item xs={6} sm={3}>
                   <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center' }}>
-                    <Typography variant="caption" color="text.secondary">
-                      Total Purchased
-                    </Typography>
+                    <Typography variant="caption" color="text.secondary">Total Purchased</Typography>
                     <Typography variant="subtitle1" fontWeight={700}>
                       {formatCurrency(ledgerModal.data.summary.total_purchased)}
                     </Typography>
                   </Paper>
                 </Grid>
-                <Grid item xs={4}>
+                <Grid item xs={6} sm={3}>
                   <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center' }}>
-                    <Typography variant="caption" color="text.secondary">
-                      Total Paid
-                    </Typography>
+                    <Typography variant="caption" color="text.secondary">Total Paid</Typography>
                     <Typography variant="subtitle1" fontWeight={700} color="success.main">
                       {formatCurrency(ledgerModal.data.summary.total_paid)}
                     </Typography>
                   </Paper>
                 </Grid>
-                <Grid item xs={4}>
+                <Grid item xs={6} sm={3}>
                   <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center' }}>
-                    <Typography variant="caption" color="text.secondary">
-                      Balance Due
+                    <Typography variant="caption" color="text.secondary">Write-off / Discount</Typography>
+                    <Typography variant="subtitle1" fontWeight={700} color="info.main">
+                      {formatCurrency(ledgerModal.data.summary.total_write_off)}
                     </Typography>
+                  </Paper>
+                </Grid>
+                <Grid item xs={6} sm={3}>
+                  <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center' }}>
+                    <Typography variant="caption" color="text.secondary">Balance Due</Typography>
                     <Typography variant="subtitle1" fontWeight={700} color="error.main">
                       {formatCurrency(ledgerModal.data.summary.balance_due)}
                     </Typography>
@@ -592,31 +617,42 @@ export default function VendorsPage() {
                     <TableHead>
                       <TableRow>
                         <TableCell>Date</TableCell>
+                        <TableCell>Paid By</TableCell>
                         <TableCell>Mode</TableCell>
-                        <TableCell>Ref #</TableCell>
-                        <TableCell>Notes</TableCell>
-                        <TableCell align="right">Amount</TableCell>
-                        <TableCell align="right">Delete</TableCell>
+                        <TableCell align="right">Paid</TableCell>
+                        <TableCell align="right">Write-off</TableCell>
+                        <TableCell align="right">Actions</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
                       {ledgerModal.data.payments.map((p) => (
                         <TableRow key={p.id}>
                           <TableCell>{formatDate(p.payment_date)}</TableCell>
+                          <TableCell>
+                            <Chip
+                              size="small"
+                              label={p.paid_by_label}
+                              color={p.paid_by_label === 'Head Office' ? 'secondary' : 'default'}
+                            />
+                          </TableCell>
                           <TableCell>{PAYMENT_MODE_LABELS[p.payment_mode] || p.payment_mode}</TableCell>
-                          <TableCell>{p.reference_no || '—'}</TableCell>
-                          <TableCell>{p.notes || '—'}</TableCell>
                           <TableCell align="right" sx={{ fontWeight: 700, color: 'success.main' }}>
                             {formatCurrency(p.amount)}
                           </TableCell>
-                          <TableCell align="right">
-                            <IconButton
-                              size="small"
-                              color="error"
-                              onClick={() => setDeletePayConfirm({ open: true, payment: p, loading: false })}
-                            >
-                              <DeleteRoundedIcon fontSize="small" />
-                            </IconButton>
+                          <TableCell align="right" sx={{ color: 'info.main', fontWeight: 600 }}>
+                            {Number(p.write_off_amount) > 0 ? formatCurrency(p.write_off_amount) : '—'}
+                          </TableCell>
+                          <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                            <Tooltip title="Edit Payment">
+                              <IconButton size="small" onClick={() => openPayment(ledgerModal.data.vendor, p)}>
+                                <EditRoundedIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip title="Delete Payment">
+                              <IconButton size="small" color="error" onClick={() => setDeletePayConfirm({ open: true, payment: p, loading: false })}>
+                                <DeleteRoundedIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -630,6 +666,7 @@ export default function VendorsPage() {
                   <TableHead>
                     <TableRow>
                       <TableCell>PO #</TableCell>
+                      <TableCell>Yard</TableCell>
                       <TableCell>Date</TableCell>
                       <TableCell>Vehicle #</TableCell>
                       <TableCell align="right">Amount</TableCell>
@@ -640,6 +677,7 @@ export default function VendorsPage() {
                     {ledgerModal.data.purchases.map((po) => (
                       <TableRow key={po.id}>
                         <TableCell sx={{ fontWeight: 600 }}>{po.po_number}</TableCell>
+                        <TableCell>{po.tenant_name}</TableCell>
                         <TableCell>{formatDate(po.order_date)}</TableCell>
                         <TableCell>{po.vehicle_number || '—'}</TableCell>
                         <TableCell align="right" sx={{ fontWeight: 600 }}>
@@ -667,7 +705,7 @@ export default function VendorsPage() {
       <ConfirmDialog
         open={deleteConfirm.open}
         title="Delete Vendor"
-        message={`Delete "${deleteConfirm.vendor?.name}"? Vendors with existing purchase orders or payments cannot be deleted.`}
+        message={`Soft delete "${deleteConfirm.vendor?.name}"? Existing purchase history will stay safe.`}
         confirmLabel="Delete"
         loading={deleteConfirm.loading}
         onClose={() => setDeleteConfirm({ open: false, vendor: null, loading: false })}
@@ -677,7 +715,7 @@ export default function VendorsPage() {
       <ConfirmDialog
         open={deletePayConfirm.open}
         title="Delete Payment Entry"
-        message={`Remove this payout of ${formatCurrency(deletePayConfirm.payment?.amount)}? Vendor balance will update automatically.`}
+        message={`Remove this payout of ${formatCurrency(deletePayConfirm.payment?.amount)}?`}
         confirmLabel="Delete"
         loading={deletePayConfirm.loading}
         onClose={() => setDeletePayConfirm({ open: false, payment: null, loading: false })}

@@ -9,7 +9,6 @@ import {
   DialogTitle,
   Grid,
   IconButton,
-  InputAdornment,
   MenuItem,
   Paper,
   Table,
@@ -25,7 +24,6 @@ import {
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import EditRoundedIcon from '@mui/icons-material/EditRounded';
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded';
-import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import api, { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -33,11 +31,12 @@ import {
   ACCOUNTING_CATEGORIES,
   formatCurrency,
   formatDate,
-  NON_CREDIT_MODES,
   PAYMENT_MODE_LABELS,
+  PAYMENT_MODES,
   todayInput,
 } from '../utils/format';
 import PageHeader from '../components/PageHeader';
+import TableToolbar from '../components/TableToolbar';
 import ConfirmDialog from '../components/ConfirmDialog';
 import StatusChip from '../components/StatusChip';
 
@@ -45,6 +44,7 @@ const emptyEntry = {
   entry_date: todayInput(),
   entry_type: 'DEBIT',
   category: 'Food & Tea',
+  other_category_details: '',
   title: '',
   amount: '',
   payment_mode: 'CASH',
@@ -54,13 +54,14 @@ const emptyEntry = {
 };
 
 export default function AccountingPage() {
-  const { tenantParams, selectedTenantId, showTenantColumn, isSuperAdmin, tenants } = useAuth();
+  const { tenantParams, selectedTenantId, showTenantColumn, isSuperAdmin, yards } = useAuth();
   const { showSuccess, showError } = useToast();
 
   const [entries, setEntries] = useState([]);
   const [summary, setSummary] = useState({ total_debit: 0, total_credit: 0, net_balance: 0 });
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [loading, setLoading] = useState(true);
@@ -79,6 +80,7 @@ export default function AccountingPage() {
           ...tenantParams,
           search: search || undefined,
           type: typeFilter || undefined,
+          category: categoryFilter || undefined,
           from: fromDate || undefined,
           to: toDate || undefined,
         },
@@ -90,7 +92,7 @@ export default function AccountingPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedTenantId, search, typeFilter, fromDate, toDate]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedTenantId, search, typeFilter, categoryFilter, fromDate, toDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const timer = setTimeout(loadEntries, 200);
@@ -98,7 +100,10 @@ export default function AccountingPage() {
   }, [loadEntries]);
 
   const openAdd = () => {
-    setForm({ ...emptyEntry, tenant_id: selectedTenantId !== 'all' ? selectedTenantId : '' });
+    setForm({
+      ...emptyEntry,
+      tenant_id: isSuperAdmin && selectedTenantId !== 'all' ? selectedTenantId : '',
+    });
     setModal({ open: true, editing: null });
   };
 
@@ -107,6 +112,7 @@ export default function AccountingPage() {
       entry_date: String(entry.entry_date).slice(0, 10),
       entry_type: entry.entry_type,
       category: entry.category,
+      other_category_details: entry.other_category_details || '',
       title: entry.title,
       amount: String(entry.amount),
       payment_mode: entry.payment_mode,
@@ -154,7 +160,7 @@ export default function AccountingPage() {
     <Box>
       <PageHeader
         title="Accounting / Daybook"
-        subtitle="Track day-to-day yard expenses and extra income like food, donations, fuel, wages, and utilities."
+        subtitle="Track day-to-day yard expenses and extra income like food, donations, fuel, wages, utilities, or other custom items."
         actionLabel="Add Entry"
         actionIcon={<AddRoundedIcon />}
         onAction={openAdd}
@@ -193,68 +199,68 @@ export default function AccountingPage() {
         </Grid>
       </Grid>
 
-      <Grid container spacing={2} sx={{ mb: 2.5 }}>
-        <Grid item xs={12} sm={4}>
-          <TextField
-            placeholder="Search description, category, or person..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            size="medium"
-            sx={{ bgcolor: '#FFFFFF' }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchRoundedIcon color="action" />
-                </InputAdornment>
-              ),
-            }}
-          />
-        </Grid>
-        <Grid item xs={12} sm={2.5}>
-          <TextField
-            select
-            size="medium"
-            label="Type"
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            sx={{ bgcolor: '#FFFFFF' }}
-          >
-            <MenuItem value="">All Entries</MenuItem>
-            <MenuItem value="DEBIT">Debit (Money Out)</MenuItem>
-            <MenuItem value="CREDIT">Credit (Money In)</MenuItem>
-          </TextField>
-        </Grid>
-        <Grid item xs={6} sm={2.75}>
-          <TextField
-            label="From Date"
-            type="date"
-            size="medium"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-            InputLabelProps={{ shrink: true }}
-            sx={{ bgcolor: '#FFFFFF' }}
-          />
-        </Grid>
-        <Grid item xs={6} sm={2.75}>
-          <TextField
-            label="To Date"
-            type="date"
-            size="medium"
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-            InputLabelProps={{ shrink: true }}
-            sx={{ bgcolor: '#FFFFFF' }}
-          />
-        </Grid>
-      </Grid>
-
       <Card>
+        <TableToolbar
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search description, category, or person..."
+          countLabel={`${entries.length} entry(ies)`}
+          filters={
+            <>
+              <TextField
+                select
+                size="small"
+                label="Type"
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                sx={{ minWidth: 135, bgcolor: '#FFFFFF' }}
+              >
+                <MenuItem value="">All</MenuItem>
+                <MenuItem value="DEBIT">Debit (Out)</MenuItem>
+                <MenuItem value="CREDIT">Credit (In)</MenuItem>
+              </TextField>
+              <TextField
+                select
+                size="small"
+                label="Category"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                sx={{ minWidth: 155, bgcolor: '#FFFFFF' }}
+              >
+                <MenuItem value="">All Categories</MenuItem>
+                {ACCOUNTING_CATEGORIES.map((c) => (
+                  <MenuItem key={c} value={c}>
+                    {c}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField
+                label="From"
+                type="date"
+                size="small"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                InputLabelProps={{ shrink: true }}
+                sx={{ width: 145, bgcolor: '#FFFFFF' }}
+              />
+              <TextField
+                label="To"
+                type="date"
+                size="small"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                InputLabelProps={{ shrink: true }}
+                sx={{ width: 145, bgcolor: '#FFFFFF' }}
+              />
+            </>
+          }
+        />
         <TableContainer>
           <Table>
             <TableHead>
               <TableRow>
                 <TableCell>Date</TableCell>
-                {showTenantColumn && <TableCell>Yard</TableCell>}
+                {showTenantColumn && <TableCell>Yard / Office</TableCell>}
                 <TableCell>Type</TableCell>
                 <TableCell>Category</TableCell>
                 <TableCell>Description</TableCell>
@@ -269,7 +275,7 @@ export default function AccountingPage() {
                 <TableRow>
                   <TableCell colSpan={showTenantColumn ? 9 : 8} align="center" sx={{ py: 5 }}>
                     <Typography color="text.secondary">
-                      No daybook entries found. Click "Add Entry" to record food, donations, fuel, or other daily cash transactions.
+                      No daybook entries found. Click "Add Entry" to record daily transactions.
                     </Typography>
                   </TableCell>
                 </TableRow>
@@ -281,7 +287,14 @@ export default function AccountingPage() {
                     <TableCell>
                       <StatusChip status={entry.entry_type === 'CREDIT' ? 'CREDIT_ENTRY' : 'DEBIT'} />
                     </TableCell>
-                    <TableCell>{entry.category}</TableCell>
+                    <TableCell>
+                      <Typography variant="body2">{entry.category}</Typography>
+                      {entry.category === 'Other' && entry.other_category_details && (
+                        <Typography variant="caption" color="text.secondary">
+                          {entry.other_category_details}
+                        </Typography>
+                      )}
+                    </TableCell>
                     <TableCell>
                       <Typography variant="body2" fontWeight={600}>
                         {entry.title}
@@ -310,11 +323,7 @@ export default function AccountingPage() {
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="Delete Entry">
-                        <IconButton
-                          size="small"
-                          color="error"
-                          onClick={() => setDeleteConfirm({ open: true, entry, loading: false })}
-                        >
+                        <IconButton size="small" color="error" onClick={() => setDeleteConfirm({ open: true, entry, loading: false })}>
                           <DeleteRoundedIcon fontSize="small" />
                         </IconButton>
                       </Tooltip>
@@ -337,14 +346,14 @@ export default function AccountingPage() {
                 <Grid item xs={12}>
                   <TextField
                     select
-                    label="Assign to Yard / Tenant"
+                    label="Recorded For"
                     value={form.tenant_id || ''}
                     onChange={(e) => setForm({ ...form, tenant_id: e.target.value })}
                   >
-                    <MenuItem value="">My Account</MenuItem>
-                    {tenants.map((t) => (
-                      <MenuItem key={t.id} value={String(t.id)}>
-                        {t.business_name} ({t.name})
+                    <MenuItem value="">Head Office</MenuItem>
+                    {yards.map((y) => (
+                      <MenuItem key={y.id} value={String(y.id)}>
+                        {y.business_name}
                       </MenuItem>
                     ))}
                   </TextField>
@@ -376,7 +385,13 @@ export default function AccountingPage() {
                   select
                   label="Category *"
                   value={form.category}
-                  onChange={(e) => setForm({ ...form, category: e.target.value })}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      category: e.target.value,
+                      other_category_details: e.target.value === 'Other' ? form.other_category_details : '',
+                    })
+                  }
                 >
                   {ACCOUNTING_CATEGORIES.map((cat) => (
                     <MenuItem key={cat} value={cat}>
@@ -395,10 +410,21 @@ export default function AccountingPage() {
                   required
                 />
               </Grid>
+              {form.category === 'Other' && (
+                <Grid item xs={12}>
+                  <TextField
+                    label="Specify Other Category Details *"
+                    placeholder="e.g., Security uniform, Gate repair, Legal fee..."
+                    value={form.other_category_details}
+                    onChange={(e) => setForm({ ...form, other_category_details: e.target.value })}
+                    required
+                  />
+                </Grid>
+              )}
               <Grid item xs={12}>
                 <TextField
                   label="Description *"
-                  placeholder="e.g., Staff lunch, Local festival donation, Diesel for lorry..."
+                  placeholder="e.g., Staff lunch, Local festival donation, Diesel for tipper..."
                   value={form.title}
                   onChange={(e) => setForm({ ...form, title: e.target.value })}
                   required
@@ -411,7 +437,7 @@ export default function AccountingPage() {
                   value={form.payment_mode}
                   onChange={(e) => setForm({ ...form, payment_mode: e.target.value })}
                 >
-                  {NON_CREDIT_MODES.map((m) => (
+                  {PAYMENT_MODES.map((m) => (
                     <MenuItem key={m} value={m}>
                       {PAYMENT_MODE_LABELS[m]}
                     </MenuItem>
@@ -433,11 +459,7 @@ export default function AccountingPage() {
                 />
               </Grid>
               <Grid item xs={12} sm={6}>
-                <TextField
-                  label="Notes"
-                  value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                />
+                <TextField label="Notes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
               </Grid>
             </Grid>
           </DialogContent>
@@ -455,7 +477,7 @@ export default function AccountingPage() {
       <ConfirmDialog
         open={deleteConfirm.open}
         title="Delete Entry"
-        message={`Delete "${deleteConfirm.entry?.title}" (${formatCurrency(deleteConfirm.entry?.amount)})?`}
+        message={`Soft delete "${deleteConfirm.entry?.title}" (${formatCurrency(deleteConfirm.entry?.amount)})?`}
         confirmLabel="Delete"
         loading={deleteConfirm.loading}
         onClose={() => setDeleteConfirm({ open: false, entry: null, loading: false })}
