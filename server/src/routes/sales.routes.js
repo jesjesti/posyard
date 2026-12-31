@@ -211,7 +211,8 @@ router.post(
         const qty = round3(parseNumber(raw.quantity, 'Quantity', { min: 0.001 }));
 
         const [products] = await conn.query(
-          `SELECT id, name, unit, selling_price, low_stock_threshold FROM products WHERE id = ? AND is_deleted = 0`,
+          `SELECT id, name, unit, purchase_price, margin_type, margin_value, selling_price, low_stock_threshold
+           FROM products WHERE id = ? AND is_deleted = 0`,
           [productId]
         );
         if (!products.length) {
@@ -238,6 +239,10 @@ router.post(
             : Number(prod.selling_price)
         );
         const lineTotal = round2(qty * unitPrice);
+        const costPrice = round2(Number(prod.purchase_price || 0));
+        const marginType = prod.margin_type === 'FIXED' ? 'FIXED' : 'PERCENT';
+        const marginValue = round2(Number(prod.margin_value || 0));
+        const profitAmount = round2((unitPrice - costPrice) * qty);
         subtotal += lineTotal;
 
         resolvedItems.push({
@@ -246,7 +251,11 @@ router.post(
           unit: prod.unit,
           quantity: qty,
           unitPrice,
+          costPrice,
+          marginType,
+          marginValue,
           lineTotal,
+          profitAmount,
         });
       }
 
@@ -319,9 +328,22 @@ router.post(
       for (const item of resolvedItems) {
         await conn.query(
           `INSERT INTO sale_items
-           (tenant_id, sale_id, product_id, product_name, hsn_code, unit, quantity, unit_price, line_total)
-           VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
-          [effectiveTenantId, saleId, item.productId, item.productName, item.unit, item.quantity, item.unitPrice, item.lineTotal]
+           (tenant_id, sale_id, product_id, product_name, hsn_code, unit, quantity, unit_price, cost_price, margin_type, margin_value, line_total, profit_amount)
+           VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            effectiveTenantId,
+            saleId,
+            item.productId,
+            item.productName,
+            item.unit,
+            item.quantity,
+            item.unitPrice,
+            item.costPrice,
+            item.marginType,
+            item.marginValue,
+            item.lineTotal,
+            item.profitAmount,
+          ]
         );
 
         await conn.query(

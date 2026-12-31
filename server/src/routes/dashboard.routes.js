@@ -117,6 +117,44 @@ router.get(
       sScope.params
     );
 
+    const [[profitToday]] = await pool.query(
+      `SELECT COALESCE(SUM(si.profit_amount), 0) AS total_profit
+       FROM sale_items si
+       JOIN sales s ON s.id = si.sale_id
+       WHERE ${sScope.clause} AND s.is_deleted = 0 AND s.status = 'COMPLETED' AND s.sale_date = ?`,
+      [...sScope.params, today]
+    );
+
+    const [creditSales] = await pool.query(
+      `SELECT s.id, s.invoice_number, s.customer_id, s.customer_name, s.sale_date,
+              s.final_amount, s.paid_amount, s.balance_amount, s.payment_status,
+              u.business_name AS tenant_name
+       FROM sales s
+       JOIN users u ON u.id = s.tenant_id
+       WHERE ${sScope.clause} AND s.is_deleted = 0 AND s.status = 'COMPLETED'
+         AND s.payment_status IN ('CREDIT', 'PARTIAL') AND s.balance_amount > 0
+       ORDER BY s.sale_date DESC, s.id DESC
+       LIMIT 8`,
+      sScope.params
+    );
+
+    const [creditTransport] = await pool.query(
+      `SELECT s.id, s.invoice_number, s.sale_date, s.customer_name,
+              tv.id AS vehicle_id, tv.vehicle_number, tv.driver_name,
+              s.transport_cost, s.transport_paid_amount,
+              (s.transport_cost - s.transport_paid_amount) AS balance_due,
+              s.transport_payment_status, u.business_name AS tenant_name
+       FROM sales s
+       JOIN transport_vehicles tv ON tv.id = s.transport_vehicle_id
+       JOIN users u ON u.id = s.tenant_id
+       WHERE ${sScope.clause} AND s.is_deleted = 0 AND s.status = 'COMPLETED'
+         AND s.transport_payment_status IN ('CREDIT', 'PARTIAL')
+         AND (s.transport_cost - s.transport_paid_amount) > 0
+       ORDER BY s.sale_date DESC, s.id DESC
+       LIMIT 8`,
+      sScope.params
+    );
+
     const [recentPurchases] = await pool.query(
       `SELECT po.id, po.po_number, v.name AS vendor_name, po.order_date, po.vehicle_number, po.total_amount, po.status, u.business_name AS tenant_name
        FROM purchase_orders po
@@ -146,15 +184,20 @@ router.get(
       kpis: {
         salesTodayCount: Number(salesToday.count),
         salesTodayAmount: Number(salesToday.total),
+        profitToday: Number(profitToday.total_profit),
         customerReceivable: Number(customerReceivable.toFixed(2)),
         vendorPayable: Number(vendorPayable.toFixed(2)),
         transportPayable: Number(transportPayable.toFixed(2)),
+        creditSalesCount: creditSales.length,
+        creditTransportCount: creditTransport.length,
         debitToday: Number(accountingToday.debit_today),
         creditToday: Number(accountingToday.credit_today),
         totalSalesCount: Number(salesTotals.count),
         totalPurchaseCount: Number(poTotals.count),
       },
       lowStockProducts,
+      creditSales,
+      creditTransport,
       recentSales,
       recentPurchases,
     });
