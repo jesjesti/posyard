@@ -250,15 +250,7 @@ export default function VendorsPage() {
 
   return (
     <Box>
-      <PageHeader
-        title="Vendors & Suppliers"
-        subtitle="Common supplier directory across all yards. Track purchases, manual payouts, write-off discounts, and balances."
-        actionLabel="Add Vendor"
-        actionIcon={<AddRoundedIcon />}
-        onAction={openAdd}
-      />
-
-      <Grid container spacing={2} sx={{ mb: 2.5 }}>
+      <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid item xs={12} sm={4}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
@@ -302,6 +294,17 @@ export default function VendorsPage() {
           }}
           onPrint={() => setPrintOpen(true)}
           countLabel={`${vendors.length} vendor(s)`}
+          actions={
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<AddRoundedIcon />}
+              onClick={openAdd}
+              sx={{ height: 38, whiteSpace: 'nowrap', borderRadius: '10px' }}
+            >
+              Add Vendor
+            </Button>
+          }
           filters={
             <DateRangeFields
               from={fromDate}

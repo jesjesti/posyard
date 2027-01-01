@@ -108,6 +108,7 @@ const SOURCE_LABELS = {
   CUSTOMER_PAYMENT: 'Customer Settlement',
   VENDOR_PAYMENT: 'Vendor Payout',
   VEHICLE_PAYMENT: 'Vehicle Payout',
+  STAFF_PAYMENT: 'Staff Payout',
   MANUAL: 'Manual Entry',
 };
 
@@ -368,22 +369,57 @@ export default function AccountingPage() {
 
   return (
     <Box>
-      <PageHeader
-        title="Accounting & Cash Book"
-        subtitle="Track all money received, money paid out, yard expenses, and cash drawer easily — with full audit records built in."
-        extra={
-          <Button variant="outlined" startIcon={<AccountBalanceRoundedIcon />} onClick={openOpeningBalance}>
+      {/* Main Navigation Tabs + Primary Actions on one sleek row */}
+      <Card
+        sx={{
+          mb: 2,
+          px: 1.25,
+          display: 'flex',
+          flexDirection: { xs: 'column', lg: 'row' },
+          alignItems: { xs: 'stretch', lg: 'center' },
+          justifyContent: 'space-between',
+          gap: 1,
+        }}
+      >
+        <Tabs
+          value={tab}
+          onChange={(_, v) => setTab(v)}
+          variant="scrollable"
+          scrollButtons="auto"
+          sx={{ minHeight: 48 }}
+        >
+          <Tab label="Summary" sx={{ fontWeight: 700, minHeight: 48 }} />
+          <Tab label="All Money In / Out" sx={{ fontWeight: 700, minHeight: 48 }} />
+          <Tab label="Cash Drawer" sx={{ fontWeight: 700, minHeight: 48 }} />
+          <Tab label="Expenses & Income" sx={{ fontWeight: 700, minHeight: 48 }} />
+          <Tab label="Audit Journal (Dr / Cr)" sx={{ fontWeight: 700, minHeight: 48 }} />
+        </Tabs>
+
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ py: { xs: 1, lg: 0 }, pr: { lg: 0.5 }, flexShrink: 0 }}>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<AccountBalanceRoundedIcon fontSize="small" />}
+            onClick={openOpeningBalance}
+            sx={{ height: 36, whiteSpace: 'nowrap', borderRadius: '10px', flex: { xs: 1, lg: '0 0 auto' } }}
+          >
             Starting Cash
           </Button>
-        }
-        actionLabel="Add Expense / Income"
-        actionIcon={<AddRoundedIcon />}
-        onAction={() => openNewVoucher()}
-      />
+          <Button
+            size="small"
+            variant="contained"
+            startIcon={<AddRoundedIcon />}
+            onClick={() => openNewVoucher()}
+            sx={{ height: 36, whiteSpace: 'nowrap', borderRadius: '10px', flex: { xs: 1, lg: '0 0 auto' } }}
+          >
+            Add Entry
+          </Button>
+        </Stack>
+      </Card>
 
       {/* Shared Period Selector */}
-      <Paper variant="outlined" sx={{ p: 1.5, mb: 2.5, bgcolor: 'background.paper' }}>
-        <Stack direction="row" spacing={1.25} alignItems="center" flexWrap="wrap" useFlexGap>
+      <Paper variant="outlined" sx={{ px: 1.5, py: 1, mb: 2, bgcolor: 'background.paper' }}>
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
           <Typography variant="caption" fontWeight={700} color="text.secondary" sx={{ px: 0.5 }}>
             PERIOD:
           </Typography>
@@ -407,45 +443,30 @@ export default function AccountingPage() {
               }}
             />
           ))}
-          <TextField
-            fullWidth={false}
-            label="From"
-            type="date"
-            size="small"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-            InputLabelProps={{ shrink: true }}
-            sx={{ width: { xs: '100%', sm: 150 } }}
-          />
-          <TextField
-            fullWidth={false}
-            label="To"
-            type="date"
-            size="small"
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-            InputLabelProps={{ shrink: true }}
-            sx={{ width: { xs: '100%', sm: 150 } }}
-          />
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: { sm: 'auto' }, width: { xs: '100%', sm: 'auto' } }}>
+            <TextField
+              fullWidth={false}
+              label="From"
+              type="date"
+              size="small"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              InputLabelProps={{ shrink: true }}
+              sx={{ width: { xs: '50%', sm: 145 } }}
+            />
+            <TextField
+              fullWidth={false}
+              label="To"
+              type="date"
+              size="small"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              InputLabelProps={{ shrink: true }}
+              sx={{ width: { xs: '50%', sm: 145 } }}
+            />
+          </Box>
         </Stack>
       </Paper>
-
-      {/* Main Navigation Tabs */}
-      <Card sx={{ mb: 2.5 }}>
-        <Tabs
-          value={tab}
-          onChange={(_, v) => setTab(v)}
-          variant="scrollable"
-          scrollButtons="auto"
-          sx={{ px: 1.5 }}
-        >
-          <Tab label="Summary" />
-          <Tab label="All Money In / Out" />
-          <Tab label="Cash Drawer" />
-          <Tab label="Expenses & Income" />
-          <Tab label="Audit Journal (Dr / Cr)" />
-        </Tabs>
-      </Card>
 
       {/* TAB 0: ACCOUNTING OVERVIEW DASHBOARD */}
       {tab === 0 && (

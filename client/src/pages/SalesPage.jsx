@@ -35,6 +35,7 @@ import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded';
 import PictureAsPdfRoundedIcon from '@mui/icons-material/PictureAsPdfRounded';
 import CancelRoundedIcon from '@mui/icons-material/CancelRounded';
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded';
+import PersonAddAlt1RoundedIcon from '@mui/icons-material/PersonAddAlt1Rounded';
 import api, { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useCashCheck } from '../context/CashCheckContext';
@@ -100,6 +101,56 @@ export default function SalesPage() {
   const [cancelConfirm, setCancelConfirm] = useState({ open: false, sale: null, loading: false });
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, sale: null, loading: false });
   const [printOpen, setPrintOpen] = useState(false);
+
+  const [quickCustOpen, setQuickCustOpen] = useState(false);
+  const [quickCustSaving, setQuickCustSaving] = useState(false);
+  const [quickCustForm, setQuickCustForm] = useState({
+    name: '',
+    customer_type: 'REGISTERED',
+    phone: '',
+    company_name: '',
+    vehicle_number: '',
+    address: '',
+  });
+
+  const openQuickRegisterCustomer = () => {
+    setQuickCustForm({
+      name: form.customer_id ? '' : form.customer_name || '',
+      customer_type: form.customer_id ? 'REGISTERED' : form.customer_type || 'REGISTERED',
+      phone: form.customer_id ? '' : form.customer_phone || '',
+      company_name: '',
+      vehicle_number: form.vehicle_number || '',
+      address: '',
+    });
+    setQuickCustOpen(true);
+  };
+
+  const handleQuickRegisterCustomer = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setQuickCustSaving(true);
+    try {
+      const { data } = await api.post('/customers', quickCustForm);
+      const created = data.customer;
+      setCustomers((prev) =>
+        [...prev, created].sort((a, b) => String(a.name).localeCompare(String(b.name)))
+      );
+      setForm((prev) => ({
+        ...prev,
+        customer_id: String(created.id),
+        customer_name: created.name,
+        customer_type: created.customer_type,
+        customer_phone: created.phone || '',
+        vehicle_number: prev.vehicle_number || created.vehicle_number || '',
+      }));
+      showSuccess(`Customer "${created.name}" registered and selected.`);
+      setQuickCustOpen(false);
+    } catch (err) {
+      showError(getErrorMessage(err));
+    } finally {
+      setQuickCustSaving(false);
+    }
+  };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -305,15 +356,7 @@ export default function SalesPage() {
 
   return (
     <Box>
-      <PageHeader
-        title="Sales & Billing"
-        subtitle="Create retail bills with yard-based stock checks, linked transport vehicle cost, credit tracking, and printable PDF invoices."
-        actionLabel="New Sale Bill"
-        actionIcon={<AddRoundedIcon />}
-        onAction={openCreate}
-      />
-
-      <Grid container spacing={2} sx={{ mb: 2.5 }}>
+      <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid item xs={12} sm={6}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
@@ -348,6 +391,17 @@ export default function SalesPage() {
           }}
           onPrint={() => setPrintOpen(true)}
           countLabel={`${sales.length} bill(s)`}
+          actions={
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<AddRoundedIcon />}
+              onClick={openCreate}
+              sx={{ height: 38, whiteSpace: 'nowrap', borderRadius: '10px' }}
+            >
+              New Sale Bill
+            </Button>
+          }
           filters={
             <>
               <DateRangeFields
@@ -536,20 +590,41 @@ export default function SalesPage() {
                       </Grid>
                     )}
                     <Grid item xs={12} sm={isSuperAdmin ? 4 : 6}>
-                      <TextField
-                        select
-                        label="Saved Customer (Optional)"
-                        value={form.customer_id}
-                        onChange={(e) => handleCustomerPick(e.target.value)}
-                        helperText="Required for Full Credit / Partial bills"
-                      >
-                        <MenuItem value="">— Walk-in Customer (One-time) —</MenuItem>
-                        {customers.map((c) => (
-                          <MenuItem key={c.id} value={String(c.id)}>
-                            {c.name} ({CUSTOMER_TYPE_LABELS[c.customer_type]})
-                          </MenuItem>
-                        ))}
-                      </TextField>
+                      <Stack direction="row" spacing={1} alignItems="flex-start">
+                        <TextField
+                          select
+                          label="Saved Customer (Optional)"
+                          value={form.customer_id}
+                          onChange={(e) => handleCustomerPick(e.target.value)}
+                          helperText="Required for Full Credit / Partial bills"
+                          sx={{ flex: 1 }}
+                        >
+                          <MenuItem value="">— Walk-in Customer (One-time) —</MenuItem>
+                          {customers.map((c) => (
+                            <MenuItem key={c.id} value={String(c.id)}>
+                              {c.name} ({CUSTOMER_TYPE_LABELS[c.customer_type]})
+                            </MenuItem>
+                          ))}
+                        </TextField>
+                        <Tooltip title="Register New Customer">
+                          <IconButton
+                            color="primary"
+                            onClick={openQuickRegisterCustomer}
+                            aria-label="Register new customer"
+                            sx={{
+                              width: 40,
+                              height: 40,
+                              flexShrink: 0,
+                              border: 1,
+                              borderColor: 'primary.main',
+                              borderRadius: '10px',
+                              bgcolor: 'background.paper',
+                            }}
+                          >
+                            <PersonAddAlt1RoundedIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </Stack>
                     </Grid>
                     <Grid item xs={12} sm={isSuperAdmin ? 4 : 6}>
                       <TextField
@@ -1092,6 +1167,69 @@ export default function SalesPage() {
         onClose={() => setDeleteConfirm({ open: false, sale: null, loading: false })}
         onConfirm={handleDelete}
       />
+
+      {/* Quick Register Customer Dialog (inline from Sales screen) */}
+      <Dialog open={quickCustOpen} onClose={() => setQuickCustOpen(false)} maxWidth="xs" fullWidth>
+        <Box component="form" onSubmit={handleQuickRegisterCustomer}>
+          <DialogTitle sx={{ fontWeight: 700 }}>Register New Customer</DialogTitle>
+          <DialogContent dividers>
+            <Stack spacing={2} sx={{ pt: 0.5 }}>
+              <TextField
+                label="Customer Name *"
+                placeholder="e.g., ABC Constructions, Rajan"
+                value={quickCustForm.name}
+                onChange={(e) => setQuickCustForm({ ...quickCustForm, name: e.target.value })}
+                autoFocus
+                required
+              />
+              <TextField
+                select
+                label="Customer Type"
+                value={quickCustForm.customer_type}
+                onChange={(e) => setQuickCustForm({ ...quickCustForm, customer_type: e.target.value })}
+              >
+                {Object.entries(CUSTOMER_TYPE_LABELS).map(([k, v]) => (
+                  <MenuItem key={k} value={k}>
+                    {v}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField
+                label="Phone Number"
+                value={quickCustForm.phone}
+                onChange={(e) => setQuickCustForm({ ...quickCustForm, phone: e.target.value })}
+              />
+              {quickCustForm.customer_type === 'REGISTERED' && (
+                <TextField
+                  label="Company Name"
+                  value={quickCustForm.company_name}
+                  onChange={(e) => setQuickCustForm({ ...quickCustForm, company_name: e.target.value })}
+                />
+              )}
+              <TextField
+                label="Vehicle Number (optional)"
+                value={quickCustForm.vehicle_number}
+                onChange={(e) => setQuickCustForm({ ...quickCustForm, vehicle_number: e.target.value })}
+              />
+              <TextField
+                label="Address (optional)"
+                multiline
+                rows={2}
+                value={quickCustForm.address}
+                onChange={(e) => setQuickCustForm({ ...quickCustForm, address: e.target.value })}
+              />
+            </Stack>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, py: 2 }}>
+            <Button onClick={() => setQuickCustOpen(false)} color="inherit" variant="outlined" disabled={quickCustSaving}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="contained" startIcon={<PersonAddAlt1RoundedIcon />} disabled={quickCustSaving}>
+              {quickCustSaving ? 'Saving...' : 'Save & Select'}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
 
       <PrintReportDialog
         open={printOpen}

@@ -25,6 +25,7 @@ import PaymentsRoundedIcon from '@mui/icons-material/PaymentsRounded';
 import LocalShippingRoundedIcon from '@mui/icons-material/LocalShippingRounded';
 import PeopleAltRoundedIcon from '@mui/icons-material/PeopleAltRounded';
 import DirectionsCarFilledRoundedIcon from '@mui/icons-material/DirectionsCarFilledRounded';
+import BadgeRoundedIcon from '@mui/icons-material/BadgeRounded';
 import AccountBalanceWalletRoundedIcon from '@mui/icons-material/AccountBalanceWalletRounded';
 import PictureAsPdfRoundedIcon from '@mui/icons-material/PictureAsPdfRounded';
 import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded';
@@ -215,6 +216,28 @@ const REPORT_CATALOG = [
     showDate: true,
     showSearch: true,
     filters: ['entryType', 'accountingCategory', 'paymentMode', 'partyName'],
+  },
+  {
+    id: 'staff_wages',
+    group: 'Accounts & Parties',
+    title: 'Staff Wages & Balances',
+    description: 'Staff list across Head Office & yards with wage schemes, earned wages, payouts (HO + Yard), and pending/extra balance.',
+    endpoint: '/api/reports/staff/pdf',
+    icon: <BadgeRoundedIcon fontSize="small" />,
+    showDate: true,
+    showSearch: true,
+    filters: [],
+  },
+  {
+    id: 'staff_attendance',
+    group: 'Accounts & Parties',
+    title: 'Staff Attendance Summary',
+    description: 'Date-range attendance totals (Present, Half Day, Paid Leave, Absent) and total earned wages per staff.',
+    endpoint: '/api/reports/staff/attendance/pdf',
+    icon: <BadgeRoundedIcon fontSize="small" />,
+    showDate: true,
+    showSearch: false,
+    filters: [],
   },
 ];
 

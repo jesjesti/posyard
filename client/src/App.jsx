@@ -4,13 +4,12 @@ import { useAuth } from './context/AuthContext';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
-import VendorsPage from './pages/VendorsPage';
 import ProductsPage from './pages/ProductsPage';
-import CustomersPage from './pages/CustomersPage';
+import ContactsPage from './pages/ContactsPage';
 import PurchasesPage from './pages/PurchasesPage';
 import SalesPage from './pages/SalesPage';
 import AccountingPage from './pages/AccountingPage';
-import VehiclesPage from './pages/VehiclesPage';
+import StaffPage from './pages/StaffPage';
 import ReportsPage from './pages/ReportsPage';
 import SettingsPage from './pages/SettingsPage';
 import HelpPage from './pages/HelpPage';
@@ -49,9 +48,11 @@ export default function App() {
         <Route path="sales" element={<SalesPage />} />
         <Route path="products" element={<ProductsPage />} />
         <Route path="purchases" element={<PurchasesPage />} />
-        <Route path="vehicles" element={<VehiclesPage />} />
-        <Route path="vendors" element={<VendorsPage />} />
-        <Route path="customers" element={<CustomersPage />} />
+        <Route path="contacts" element={<Navigate to="/customers" replace />} />
+        <Route path="vehicles" element={<ContactsPage />} />
+        <Route path="staff" element={<StaffPage />} />
+        <Route path="vendors" element={<ContactsPage />} />
+        <Route path="customers" element={<ContactsPage />} />
         <Route path="accounting" element={<AccountingPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="help" element={<HelpPage />} />

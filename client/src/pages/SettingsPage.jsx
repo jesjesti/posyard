@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import {
   Box,
+  Button,
   Card,
   CardContent,
   Chip,
@@ -13,20 +15,67 @@ import {
 import DarkModeRoundedIcon from '@mui/icons-material/DarkModeRounded';
 import PrintRoundedIcon from '@mui/icons-material/PrintRounded';
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
+import SupervisorAccountRoundedIcon from '@mui/icons-material/SupervisorAccountRounded';
 import PageHeader from '../components/PageHeader';
+import TenantsDialog from '../components/TenantsDialog';
 import { useThemeMode } from '../context/ThemeModeContext';
+import { useAuth } from '../context/AuthContext';
 
 export default function SettingsPage() {
   const { isDark, toggleMode } = useThemeMode();
+  const { isSuperAdmin, yards } = useAuth();
+  const [tenantsOpen, setTenantsOpen] = useState(false);
 
   return (
     <Box>
       <PageHeader
         title="Settings"
-        subtitle="Manage appearance, printer configuration, and future application preferences."
+        subtitle={
+          isSuperAdmin
+            ? 'Manage yards & user accounts, appearance, printer defaults, and application preferences.'
+            : 'Manage appearance, printer configuration, and future application preferences.'
+        }
       />
 
       <Grid container spacing={2.5}>
+        {/* Manage Yards (Super Admin only) */}
+        {isSuperAdmin && (
+          <Grid item xs={12}>
+            <Card sx={{ borderColor: 'secondary.main', borderWidth: 1 }}>
+              <CardContent sx={{ p: 3 }}>
+                <Stack
+                  direction={{ xs: 'column', sm: 'row' }}
+                  justifyContent="space-between"
+                  alignItems={{ xs: 'stretch', sm: 'center' }}
+                  spacing={2}
+                >
+                  <Box>
+                    <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mb: 0.75 }}>
+                      <SupervisorAccountRoundedIcon color="secondary" />
+                      <Typography variant="h6">Manage Yards & User Accounts</Typography>
+                      <Chip label="Head Office Only" color="secondary" size="small" />
+                    </Stack>
+                    <Typography variant="body2" color="text.secondary">
+                      Create new yard login accounts, edit yard details, reset passwords for any user, or deactivate yards. Currently{' '}
+                      <strong>{yards.length}</strong> active yard account(s).
+                    </Typography>
+                  </Box>
+                  <Button
+                    variant="contained"
+                    color="secondary"
+                    size="large"
+                    startIcon={<SupervisorAccountRoundedIcon />}
+                    onClick={() => setTenantsOpen(true)}
+                    sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                  >
+                    Manage Yards
+                  </Button>
+                </Stack>
+              </CardContent>
+            </Card>
+          </Grid>
+        )}
+
         {/* Appearance */}
         <Grid item xs={12} md={6}>
           <Card sx={{ height: '100%' }}>
@@ -87,6 +136,8 @@ export default function SettingsPage() {
           </Card>
         </Grid>
       </Grid>
+
+      {isSuperAdmin && <TenantsDialog open={tenantsOpen} onClose={() => setTenantsOpen(false)} />}
     </Box>
   );
 }

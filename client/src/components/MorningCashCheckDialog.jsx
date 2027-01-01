@@ -265,6 +265,7 @@ export default function MorningCashCheckDialog() {
                   <SummaryRow label="+ Cash Received (Sales + Settlements + Income)" value={formatCurrency(daySummary.total_cash_in)} color="success.main" />
                   <SummaryRow label="- Vendor Cash Payouts" value={`- ${formatCurrency(daySummary.vendor_paid_cash)}`} color="error.main" />
                   <SummaryRow label="- Vehicle Cash Payouts" value={`- ${formatCurrency(daySummary.vehicle_paid_cash)}`} color="error.main" />
+                  <SummaryRow label="- Staff Cash Payouts" value={`- ${formatCurrency(daySummary.staff_paid_cash || 0)}`} color="error.main" />
                   <SummaryRow label="- Daily Cash Expenses" value={`- ${formatCurrency(daySummary.expenses_cash)}`} color="error.main" />
                   <Divider sx={{ my: 1 }} />
                   <Stack direction="row" justifyContent="space-between" alignItems="center">

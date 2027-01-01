@@ -69,6 +69,7 @@ async function buildIntegratedLedger(req, { from = '', to = '' } = {}) {
   const vpScope = getReadTenantScope(req, 'vp.tenant_id');
   const cpScope = getReadTenantScope(req, 'cp.tenant_id');
   const tvpScope = getReadTenantScope(req, 'tvp.tenant_id');
+  const spScope = getReadTenantScope(req, 'sp.tenant_id');
   const aeScope = getReadTenantScope(req, 'ae.tenant_id');
 
   const dateCond = (col, params) => {
@@ -144,6 +145,18 @@ async function buildIntegratedLedger(req, { from = '', to = '' } = {}) {
      WHERE ${tvpScope.clause} AND tvp.is_deleted = 0${dateCond('tvp.payment_date', tvpParams)}
      ORDER BY tvp.payment_date ASC, tvp.id ASC`,
     tvpParams
+  );
+
+  const spParams = [...spScope.params];
+  const [spRows] = await pool.query(
+    `SELECT sp.id, sp.payment_date, sp.payment_type, sp.amount, sp.payment_mode, sp.reference_no, sp.notes, sp.created_at,
+            s.name AS staff_name, COALESCE(pay_u.business_name, 'Head Office') AS org_name
+     FROM staff_payments sp
+     JOIN staff s ON s.id = sp.staff_id
+     LEFT JOIN users pay_u ON pay_u.id = sp.tenant_id
+     WHERE ${spScope.clause} AND sp.is_deleted = 0${dateCond('sp.payment_date', spParams)}
+     ORDER BY sp.payment_date ASC, sp.id ASC`,
+    spParams
   );
 
   const aeParams = [...aeScope.params];
@@ -424,6 +437,53 @@ async function buildIntegratedLedger(req, { from = '', to = '' } = {}) {
       journal_lines: [
         { side: 'Dr', account: `Transport Payable — ${tvp.vehicle_number}`, group: 'Sundry Creditors (Payable)', amount: amt },
         { side: 'Cr', account: accountLabelForMode(tvp.payment_mode), group: groupForMode(tvp.payment_mode), amount: amt },
+      ],
+    });
+  }
+
+  // 5b. STAFF PAYMENTS (Salary, Advance, Extra) -> Payment Voucher
+  for (const sp of spRows) {
+    const amt = round2(sp.amount);
+    const cash = isCashMode(sp.payment_mode);
+    const pType = String(sp.payment_type || 'SALARY').toUpperCase();
+    const debitAccount =
+      pType === 'ADVANCE'
+        ? `Staff Advance — ${sp.staff_name}`
+        : pType === 'EXTRA'
+        ? `Staff Extra Payout — ${sp.staff_name}`
+        : `Staff Wages & Salaries`;
+    const debitGroup =
+      pType === 'ADVANCE' ? 'Loans & Advances (Staff)' : 'Indirect Expenses';
+    const categoryLabel =
+      pType === 'ADVANCE' ? 'Staff Advance' : pType === 'EXTRA' ? 'Staff Extra Payout' : 'Staff Wages';
+
+    allVouchers.push({
+      uid: `staffpay-${sp.id}`,
+      source_type: 'STAFF_PAYMENT',
+      source_id: Number(sp.id),
+      date: dateStr(sp.payment_date),
+      sort_ts: new Date(sp.created_at).getTime(),
+      voucher_no: sp.reference_no || `PMT-S${sp.id}`,
+      voucher_type: 'PAYMENT',
+      party_name: sp.staff_name,
+      yard_name: sp.org_name,
+      payment_mode: sp.payment_mode,
+      category: categoryLabel,
+      narration: sp.notes || `${categoryLabel} paid to ${sp.staff_name}`,
+      total_amount: amt,
+      pay_in: 0,
+      pay_out: amt,
+      cash_delta: cash ? -amt : 0,
+      bank_delta: cash ? 0 : -amt,
+      credit_sales_amt: 0,
+      revenue_amt: 0,
+      cogs_amt: 0,
+      profit_amt: 0,
+      expense_amt: pType === 'ADVANCE' ? 0 : amt,
+      discount_received_amt: 0,
+      journal_lines: [
+        { side: 'Dr', account: debitAccount, group: debitGroup, amount: amt },
+        { side: 'Cr', account: accountLabelForMode(sp.payment_mode), group: groupForMode(sp.payment_mode), amount: amt },
       ],
     });
   }

@@ -24,7 +24,6 @@ const env = {
   },
   seed: {
     enabled: process.env.SEED_SUPER_ADMIN !== 'false',
-    name: process.env.SUPER_ADMIN_NAME || 'Super Admin',
     username: (process.env.SUPER_ADMIN_USERNAME || 'admin').toLowerCase(),
     email: (process.env.SUPER_ADMIN_EMAIL || 'admin@posyard.local').toLowerCase(),
     password: process.env.SUPER_ADMIN_PASSWORD || 'Admin@123',

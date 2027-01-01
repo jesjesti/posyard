@@ -244,15 +244,7 @@ export default function VehiclesPage() {
 
   return (
     <Box>
-      <PageHeader
-        title="Transport Vehicles"
-        subtitle="Shared fleet of linked drivers and vehicles across all yards. Track trips, transport charges, partial/full payouts, and balances."
-        actionLabel="Add Vehicle"
-        actionIcon={<AddRoundedIcon />}
-        onAction={openAdd}
-      />
-
-      <Grid container spacing={2} sx={{ mb: 2.5 }}>
+      <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid item xs={12} sm={4}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
@@ -294,6 +286,17 @@ export default function VehiclesPage() {
           }}
           onPrint={() => setPrintOpen(true)}
           countLabel={`${vehicles.length} vehicle(s)`}
+          actions={
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<AddRoundedIcon />}
+              onClick={openAdd}
+              sx={{ height: 38, whiteSpace: 'nowrap', borderRadius: '10px' }}
+            >
+              Add Vehicle
+            </Button>
+          }
           filters={
             <DateRangeFields
               from={fromDate}

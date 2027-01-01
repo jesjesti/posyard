@@ -284,26 +284,7 @@ export default function ProductsPage() {
 
   return (
     <Box>
-      <PageHeader
-        title="Products & Stock"
-        subtitle="Common material catalog with per-yard stock tracking. Set margin as a percentage (%) or fixed value (₹)."
-        extra={
-          <Button
-            variant="outlined"
-            size="large"
-            startIcon={<InventoryRoundedIcon />}
-            onClick={openStockPopup}
-            sx={{ whiteSpace: 'nowrap', width: { xs: '100%', sm: 'auto' } }}
-          >
-            Stock Adjustment
-          </Button>
-        }
-        actionLabel="Add Product"
-        actionIcon={<AddRoundedIcon />}
-        onAction={openAdd}
-      />
-
-      <Grid container spacing={2} sx={{ mb: 2.5 }}>
+      <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid item xs={12} sm={4}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
@@ -346,6 +327,28 @@ export default function ProductsPage() {
           }}
           onPrint={() => setPrintOpen(true)}
           countLabel={`${products.length} product(s)`}
+          actions={
+            <>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<InventoryRoundedIcon fontSize="small" />}
+                onClick={openStockPopup}
+                sx={{ height: 38, whiteSpace: 'nowrap', borderRadius: '10px', bgcolor: 'background.paper' }}
+              >
+                Adjust Stock
+              </Button>
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={<AddRoundedIcon />}
+                onClick={openAdd}
+                sx={{ height: 38, whiteSpace: 'nowrap', borderRadius: '10px' }}
+              >
+                Add Product
+              </Button>
+            </>
+          }
           filters={
             <FormControlLabel
               control={<Switch size="small" checked={lowStockOnly} onChange={(e) => setLowStockOnly(e.target.checked)} />}

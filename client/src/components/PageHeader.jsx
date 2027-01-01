@@ -1,43 +1,34 @@
-import { Box, Button, Stack, Typography } from '@mui/material';
+import { Button, Stack } from '@mui/material';
 
-export default function PageHeader({ title, subtitle, actionLabel, actionIcon, onAction, extra }) {
+/**
+ * Compact action bar shown at the top-right of each screen.
+ * Page titles now live cleanly in the top App Bar for a less cluttered UI.
+ */
+export default function PageHeader({ actionLabel, actionIcon, onAction, extra }) {
+  if (!extra && !(actionLabel && onAction)) {
+    return null;
+  }
+
   return (
     <Stack
       direction={{ xs: 'column', sm: 'row' }}
-      justifyContent="space-between"
+      justifyContent="flex-end"
       alignItems={{ xs: 'stretch', sm: 'center' }}
-      spacing={2}
-      sx={{ mb: 3 }}
+      spacing={1.25}
+      sx={{ mb: 2, flexWrap: 'wrap' }}
     >
-      <Box>
-        <Typography variant="h5" color="text.primary">
-          {title}
-        </Typography>
-        {subtitle && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-            {subtitle}
-          </Typography>
-        )}
-      </Box>
-      <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        spacing={1.25}
-        alignItems={{ xs: 'stretch', sm: 'center' }}
-        sx={{ width: { xs: '100%', sm: 'auto' }, flexWrap: 'wrap' }}
-      >
-        {extra}
-        {actionLabel && onAction && (
-          <Button
-            variant="contained"
-            size="large"
-            startIcon={actionIcon}
-            onClick={onAction}
-            sx={{ whiteSpace: 'nowrap', width: { xs: '100%', sm: 'auto' } }}
-          >
-            {actionLabel}
-          </Button>
-        )}
-      </Stack>
+      {extra}
+      {actionLabel && onAction && (
+        <Button
+          variant="contained"
+          size="large"
+          startIcon={actionIcon}
+          onClick={onAction}
+          sx={{ whiteSpace: 'nowrap', width: { xs: '100%', sm: 'auto' } }}
+        >
+          {actionLabel}
+        </Button>
+      )}
     </Stack>
   );
 }

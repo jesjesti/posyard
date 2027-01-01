@@ -59,6 +59,11 @@ router.get(
         purchasesTotal += v.total_amount;
       } else if (v.source_type === 'VENDOR_PAYMENT') {
         vendorWriteOffIncome += v.discount_received_amt;
+      } else if (v.source_type === 'STAFF_PAYMENT') {
+        if (v.expense_amt > 0) {
+          operatingExpenses += v.expense_amt;
+          byExpenseCategory.set('Staff Wages & Payouts', (byExpenseCategory.get('Staff Wages & Payouts') || 0) + v.expense_amt);
+        }
       } else if (v.source_type === 'MANUAL') {
         if (v.voucher_type === 'PAYMENT') {
           operatingExpenses += v.expense_amt;
@@ -334,6 +339,7 @@ async function computeYardDaySummary(req, today) {
   let settlementsCash = 0, settlementsBank = 0;
   let vendorPaidCash = 0, vendorPaidBank = 0;
   let vehiclePaidCash = 0, vehiclePaidBank = 0;
+  let staffPaidCash = 0, staffPaidBank = 0;
   let transportCost = 0, transportPaid = 0, transportDue = 0;
   let expensesCash = 0, expensesBank = 0;
   let otherIncomeCash = 0, otherIncomeBank = 0;
@@ -360,6 +366,9 @@ async function computeYardDaySummary(req, today) {
     } else if (v.source_type === 'VEHICLE_PAYMENT') {
       if (v.cash_delta < 0) vehiclePaidCash += Math.abs(v.cash_delta);
       if (v.bank_delta < 0) vehiclePaidBank += Math.abs(v.bank_delta);
+    } else if (v.source_type === 'STAFF_PAYMENT') {
+      if (v.cash_delta < 0) staffPaidCash += Math.abs(v.cash_delta);
+      if (v.bank_delta < 0) staffPaidBank += Math.abs(v.bank_delta);
     } else if (v.source_type === 'FREIGHT') {
       transportCost += v.expense_amt;
       transportPaid += v.pay_out;
@@ -394,6 +403,8 @@ async function computeYardDaySummary(req, today) {
       vendor_paid_bank: round2(vendorPaidBank),
       vehicle_paid_cash: round2(vehiclePaidCash),
       vehicle_paid_bank: round2(vehiclePaidBank),
+      staff_paid_cash: round2(staffPaidCash),
+      staff_paid_bank: round2(staffPaidBank),
       transport_cost: round2(transportCost),
       transport_paid: round2(transportPaid),
       transport_due: round2(transportDue),
@@ -521,7 +532,7 @@ router.get(
     const pool = getPool();
     const scope = getReadTenantScope(req, 'dcc.tenant_id');
     const [rows] = await pool.query(
-      `SELECT dcc.*, u.business_name AS yard_name, cb.name AS checked_by_name
+      `SELECT dcc.*, u.business_name AS yard_name, cb.business_name AS checked_by_name
        FROM daily_cash_checks dcc
        JOIN users u ON u.id = dcc.tenant_id
        LEFT JOIN users cb ON cb.id = dcc.checked_by

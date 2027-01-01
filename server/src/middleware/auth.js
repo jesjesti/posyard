@@ -33,7 +33,7 @@ async function requireAuth(req, res, next) {
     const decoded = jwt.verify(token, env.jwt.secret);
     const pool = getPool();
     const [rows] = await pool.query(
-      `SELECT id, name, username, business_name, phone, address, is_super_admin, is_active, is_deleted, created_at
+      `SELECT id, username, business_name, phone, address, is_super_admin, is_active, is_deleted, created_at
        FROM users WHERE id = ? LIMIT 1`,
       [decoded.sub]
     );
@@ -46,7 +46,6 @@ async function requireAuth(req, res, next) {
     const user = rows[0];
     req.user = {
       id: Number(user.id),
-      name: user.name,
       username: user.username,
       business_name: user.business_name,
       phone: user.phone,
