@@ -148,7 +148,7 @@ export function buildGatePassPayload(sale, settings, options = {}) {
     vehicle_number: String(sale?.linked_vehicle_number || sale?.vehicle_number || ''),
     customer_name: String(sale?.customer_name || ''),
     driver_name: String(sale?.transport_driver_name || ''),
-    notes: String(sale?.comments || ''),
+    notes: sale?.show_notes_on_invoice ? String(sale?.comments || '') : '',
     items,
     config: cfg,
   };

@@ -4,12 +4,21 @@ const { requireAuth } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { getReadTenantScope } = require('../utils/tenant');
 const { streamTabularReportPdf, money, qty, fmtDate } = require('../utils/pdfReport');
+const { getGlobalBusinessName } = require('../utils/appSettings');
 const { buildIntegratedLedger } = require('../utils/accountingLedger');
 const { CUSTOMER_TYPES } = require('../utils/validators');
 const { ATTENDANCE_LABELS, STAFF_PAYMENT_TYPE_LABELS } = require('../utils/staffWage');
 
 const router = express.Router();
 router.use(requireAuth);
+router.use(
+  asyncHandler(async (req, res, next) => {
+    if (req.path.endsWith('/pdf')) {
+      res.locals.globalBusinessName = await getGlobalBusinessName(getPool());
+    }
+    return next();
+  })
+);
 
 async function resolveScopeLabel(pool, scope) {
   if (scope.isAllTenants) return 'All Yards (Consolidated)';

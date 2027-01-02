@@ -24,16 +24,29 @@ function streamSaleInvoicePdf(res, { sale, items, business }) {
   const pageWidth = doc.page.width - 80;
   const startX = 40;
 
+  const rawTenantName = String(business?.tenant_name || business?.business_name || '').trim();
+  const globalName = String(business?.global_business_name || res.locals?.globalBusinessName || '').trim();
+  const primaryTitle = globalName || rawTenantName || 'PosYard Building Materials';
+  const showTenantSubtitle = Boolean(
+    globalName && rawTenantName && globalName.toLowerCase() !== rawTenantName.toLowerCase()
+  );
+  const displayFooterName = showTenantSubtitle ? `${globalName} - ${rawTenantName}` : primaryTitle;
+
   // Header Banner
-  doc.rect(startX, 36, pageWidth, 72).fill('#1E3A5F');
-  doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(20)
-    .text(business?.business_name || 'PosYard Building Materials', startX + 18, 50, { width: 320 });
-  doc.font('Helvetica').fontSize(9).fillColor('#DCE6F2');
+  const bannerHeight = showTenantSubtitle ? 84 : 72;
+  doc.rect(startX, 36, pageWidth, bannerHeight).fill('#1E3A5F');
+  doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(19)
+    .text(primaryTitle, startX + 18, 47, { width: 325 });
+  if (showTenantSubtitle) {
+    doc.fillColor('#FBBF24').font('Helvetica-Bold').fontSize(11)
+      .text(rawTenantName, startX + 18, 70, { width: 325 });
+  }
+  doc.font('Helvetica').fontSize(8.5).fillColor('#DCE6F2');
   const bizMeta = [
     business?.address,
     business?.phone ? `Ph: ${business.phone}` : null,
   ].filter(Boolean).join('  |  ');
-  doc.text(bizMeta || 'Wholesale & Retail Building Materials Yard', startX + 18, 76, { width: 330 });
+  doc.text(bizMeta || 'Wholesale & Retail Building Materials Yard', startX + 18, showTenantSubtitle ? 88 : 74, { width: 330 });
 
   doc.fillColor('#F5B041').font('Helvetica-Bold').fontSize(14)
     .text('SALES INVOICE', startX + 340, 50, { width: 155, align: 'right' });
@@ -41,7 +54,7 @@ function streamSaleInvoicePdf(res, { sale, items, business }) {
     .text(`Invoice #: ${sale.invoice_number}`, startX + 340, 72, { width: 155, align: 'right' })
     .text(`Date: ${formatDate(sale.sale_date)}`, startX + 340, 86, { width: 155, align: 'right' });
 
-  let y = 126;
+  let y = showTenantSubtitle ? 138 : 126;
   if (sale.status === 'CANCELLED') {
     doc.rect(startX, y, pageWidth, 24).fill('#FDECEA');
     doc.fillColor('#B71C1C').font('Helvetica-Bold').fontSize(10)
@@ -113,7 +126,7 @@ function streamSaleInvoicePdf(res, { sale, items, business }) {
 
   y += 14;
 
-  if (sale.comments) {
+  if (sale.comments && Boolean(sale.show_notes_on_invoice)) {
     doc.fillColor('#64748B').font('Helvetica-Bold').fontSize(8).text('NOTES / REMARKS', startX, y);
     doc.fillColor('#334155').font('Helvetica').fontSize(9).text(sale.comments, startX, y + 12, { width: 255 });
   }
@@ -144,7 +157,7 @@ function streamSaleInvoicePdf(res, { sale, items, business }) {
   const footerY = Math.max(y + 44, 730);
   doc.moveTo(startX, footerY).lineTo(startX + pageWidth, footerY).strokeColor('#CBD5E1').lineWidth(0.5).stroke();
   doc.fillColor('#64748B').font('Helvetica').fontSize(8)
-    .text('Thank you for your business! This is a computer-generated invoice from PosYard.', startX, footerY + 10, { width: 340 });
+    .text(`Thank you for your business! This is a computer-generated invoice from ${displayFooterName}.`, startX, footerY + 10, { width: 340 });
   doc.fillColor('#1E293B').font('Helvetica-Bold').fontSize(9)
     .text('Authorized Signature', startX + 350, footerY + 18, { width: 165, align: 'right' });
 

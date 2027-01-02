@@ -116,6 +116,7 @@ export default function SalesPage() {
     payment_mode: 'CASH',
     paid_amount: '',
     comments: '',
+    show_notes_on_invoice: false,
     items: [emptyItem()],
   });
 
@@ -256,6 +257,7 @@ export default function SalesPage() {
       payment_mode: 'CASH',
       paid_amount: '',
       comments: '',
+      show_notes_on_invoice: false,
       items: [emptyItem()],
     });
     setPrintOnSave(Boolean(printerSettings?.auto_print_on_sale));
@@ -968,13 +970,45 @@ export default function SalesPage() {
                     </Grid>
                   </Paper>
 
-                  <TextField
-                    label="Notes / Remarks (Shown on Invoice)"
-                    multiline
-                    rows={2}
-                    value={form.comments}
-                    onChange={(e) => setForm({ ...form, comments: e.target.value })}
-                  />
+                  <Paper variant="outlined" sx={{ p: 2, bgcolor: 'background.toolbar' }}>
+                    <TextField
+                      label={
+                        form.show_notes_on_invoice
+                          ? 'Notes / Remarks (Visible to Customer)'
+                          : 'Notes / Remarks (Internal Only — Hidden)'
+                      }
+                      multiline
+                      rows={2}
+                      value={form.comments}
+                      onChange={(e) => setForm({ ...form, comments: e.target.value })}
+                      sx={{ bgcolor: 'background.paper' }}
+                    />
+                    <FormControlLabel
+                      sx={{ mt: 1 }}
+                      control={
+                        <Switch
+                          size="small"
+                          checked={Boolean(form.show_notes_on_invoice)}
+                          onChange={(e) => setForm({ ...form, show_notes_on_invoice: e.target.checked })}
+                          color="warning"
+                        />
+                      }
+                      label={
+                        <Typography variant="body2" fontWeight={600}>
+                          Show notes on customer invoice &amp; receipts
+                        </Typography>
+                      }
+                    />
+                    {form.show_notes_on_invoice ? (
+                      <Alert severity="warning" sx={{ mt: 0.75, py: 0.25 }}>
+                        <strong>Heads up:</strong> This note will be exposed to the customer on the printed receipt and PDF invoice.
+                      </Alert>
+                    ) : (
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', pl: 0.5 }}>
+                        Confidential by default — hidden from PDF invoices and thermal receipts.
+                      </Typography>
+                    )}
+                  </Paper>
                 </Grid>
 
                 {/* Right column: Sale Payment Type, Discount, GST Info Toggle, Summary */}
@@ -1267,6 +1301,24 @@ export default function SalesPage() {
                   ))}
                 </TableBody>
               </Table>
+
+              {viewModal.data.comments && (
+                <Paper variant="outlined" sx={{ p: 1.75, bgcolor: 'background.toolbar' }}>
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                      NOTES / REMARKS
+                    </Typography>
+                    <Chip
+                      size="small"
+                      color={viewModal.data.show_notes_on_invoice ? 'warning' : 'default'}
+                      variant="outlined"
+                      label={viewModal.data.show_notes_on_invoice ? 'Shown to Customer' : 'Internal Only (Hidden)'}
+                      sx={{ height: 20, fontSize: '0.68rem' }}
+                    />
+                  </Stack>
+                  <Typography variant="body2">{viewModal.data.comments}</Typography>
+                </Paper>
+              )}
 
               <Paper variant="outlined" sx={{ p: 2, alignSelf: 'flex-end', minWidth: 260 }}>
                 <Stack spacing={0.5}>
