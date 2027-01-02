@@ -28,11 +28,20 @@ function createApp() {
     })
   );
 
-  const allowedOrigins = env.clientOrigin.split(',').map((o) => o.trim());
+  const allowedOrigins = env.clientOrigin.split(',').map((o) => o.trim()).filter(Boolean);
+  const isPrivateLanOrigin = (origin) =>
+    /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$/i.test(
+      origin
+    );
+
   app.use(
     cors({
       origin(origin, callback) {
-        if (!origin || allowedOrigins.includes(origin)) {
+        if (
+          !origin ||
+          allowedOrigins.includes(origin) ||
+          (env.nodeEnv !== 'production' && isPrivateLanOrigin(origin))
+        ) {
           return callback(null, true);
         }
         return callback(new Error(`Origin ${origin} not allowed by CORS`));
