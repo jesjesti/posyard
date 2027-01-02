@@ -1,0 +1,315 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  Paper,
+  Stack,
+  Tab,
+  Tabs,
+  Typography,
+} from '@mui/material';
+import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
+import PrintRoundedIcon from '@mui/icons-material/PrintRounded';
+import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
+import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded';
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
+import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
+import api, { getErrorMessage } from '../api/client';
+import { usePrinter } from '../context/PrinterContext';
+import { useToast } from '../context/ToastContext';
+
+function CodeBlock({ children }) {
+  return (
+    <Box
+      component="pre"
+      sx={{
+        m: 0,
+        mt: 1,
+        p: 1.5,
+        borderRadius: 1.5,
+        bgcolor: 'action.hover',
+        border: 1,
+        borderColor: 'divider',
+        fontFamily: 'monospace',
+        fontSize: '0.82rem',
+        overflowX: 'auto',
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
+
+function StepItem({ number, title, children }) {
+  return (
+    <Stack direction="row" spacing={1.5} alignItems="flex-start">
+      <Box
+        sx={{
+          width: 26,
+          height: 26,
+          borderRadius: '50%',
+          bgcolor: 'primary.main',
+          color: '#FFFFFF',
+          fontSize: '0.8rem',
+          fontWeight: 700,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+          mt: 0.2,
+        }}
+      >
+        {number}
+      </Box>
+      <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+        <Typography variant="subtitle2" fontWeight={700}>
+          {title}
+        </Typography>
+        <Box sx={{ color: 'text.secondary', fontSize: '0.88rem', mt: 0.3 }}>{children}</Box>
+      </Box>
+    </Stack>
+  );
+}
+
+export default function PrintAgentGuideDialog({ open, onClose }) {
+  const navigate = useNavigate();
+  const { showSuccess, showError } = useToast();
+  const { agentBaseUrl, agentStatus, agentInfo, agentError, checkHealth } = usePrinter();
+  const [tab, setTab] = useState(0); // 0 = Windows, 1 = macOS / Linux
+  const [downloading, setDownloading] = useState(false);
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    try {
+      const response = await api.get('/printer/agent/download', { responseType: 'blob' });
+      const blob = new Blob([response.data], { type: 'application/zip' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'posyard-print-agent.zip';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      showSuccess('Print Agent downloaded! Follow the steps below to set it up.');
+    } catch (err) {
+      showError(getErrorMessage(err, 'Failed to download the print agent package.'));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const handleCheck = async () => {
+    const result = await checkHealth();
+    if (result.ok) {
+      showSuccess(`Print Agent is running at ${result.info.base_url}!`);
+    } else {
+      showError(result.error || 'Agent is not reachable yet.');
+    }
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+      <DialogTitle sx={{ pb: 1.5 }}>
+        <Stack direction="row" spacing={1.25} alignItems="center" justifyContent="space-between" flexWrap="wrap">
+          <Stack direction="row" spacing={1.25} alignItems="center">
+            <PrintRoundedIcon color="primary" />
+            <Box>
+              <Typography variant="h6" fontWeight={700} sx={{ lineHeight: 1.2 }}>
+                Thermal Print Agent Setup
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Required on the yard PC connected to your thermal printer
+              </Typography>
+            </Box>
+          </Stack>
+          <Chip
+            size="small"
+            icon={
+              agentStatus === 'online' ? (
+                <CheckCircleRoundedIcon />
+              ) : agentStatus === 'offline' ? (
+                <ErrorOutlineRoundedIcon />
+              ) : undefined
+            }
+            color={agentStatus === 'online' ? 'success' : agentStatus === 'offline' ? 'error' : 'default'}
+            label={
+              agentStatus === 'online'
+                ? `Agent Online (${agentInfo?.platform || 'OK'})`
+                : agentStatus === 'checking'
+                ? 'Checking...'
+                : agentStatus === 'offline'
+                ? 'Agent Offline'
+                : 'Not Checked'
+            }
+          />
+        </Stack>
+      </DialogTitle>
+
+      <DialogContent dividers>
+        <Stack spacing={2.5}>
+          {/* Download Banner */}
+          <Paper
+            variant="outlined"
+            sx={{
+              p: 2.25,
+              bgcolor: 'background.subtle',
+              borderColor: 'primary.main',
+            }}
+          >
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={2}
+              justifyContent="space-between"
+              alignItems={{ xs: 'stretch', sm: 'center' }}
+            >
+              <Box>
+                <Typography variant="subtitle1" fontWeight={700}>
+                  Step 1: Download PosYard Print Agent (v2.0)
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Browsers cannot send raw commands directly to USB thermal printers. This lightweight local helper bridges PosYard to your printer.
+                </Typography>
+              </Box>
+              <Button
+                variant="contained"
+                size="large"
+                startIcon={<DownloadRoundedIcon />}
+                onClick={handleDownload}
+                disabled={downloading}
+                sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+              >
+                {downloading ? 'Preparing ZIP...' : 'Download Agent (.zip)'}
+              </Button>
+            </Stack>
+          </Paper>
+
+          {/* OS Tabs */}
+          <Box>
+            <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
+              <Tab label="Windows (Recommended for Yard PC)" />
+              <Tab label="macOS / Linux" />
+            </Tabs>
+
+            {tab === 0 ? (
+              <Stack spacing={2}>
+                <StepItem number="1" title="Install Python 3 (one-time)">
+                  Download Python 3 from{' '}
+                  <a href="https://www.python.org/downloads/" target="_blank" rel="noreferrer">
+                    python.org/downloads
+                  </a>
+                  . <strong>Important:</strong> During installation, tick the checkbox{' '}
+                  <strong>"Add Python to PATH"</strong>.
+                </StepItem>
+                <StepItem number="2" title="Extract the downloaded ZIP">
+                  Right-click <strong>posyard-print-agent.zip</strong> → <em>Extract All</em> and save it in a permanent folder such as <code>C:\PosYardAgent</code>.
+                </StepItem>
+                <StepItem number="3" title="Double-click setup_and_run.bat">
+                  The first run automatically creates a virtual environment, installs dependencies (<code>fastapi</code>, <code>uvicorn</code>, <code>pywin32</code>), and starts the service.
+                  <br />
+                  On future days, simply double-click <strong>run.bat</strong> (you can place a shortcut on the Desktop or in the Windows Startup folder).
+                </StepItem>
+                <StepItem number="4" title="Note the IP address shown in the window">
+                  Keep the black console window open while billing. It displays both:
+                  <CodeBlock>{`This PC URL : http://localhost:8000\nNetwork IP  : http://192.168.1.25:8000`}</CodeBlock>
+                </StepItem>
+                <StepItem number="5" title="Connect PosYard in Settings">
+                  Go to <strong>Settings → Thermal Printer</strong>, enter <code>localhost</code> (if on the same PC) or the <strong>Network IP</strong> (if printing from another PC/tablet on the same Wi-Fi), select your printer, and click <strong>Test Print</strong>.
+                </StepItem>
+              </Stack>
+            ) : (
+              <Stack spacing={2}>
+                <StepItem number="1" title="Verify Python 3 is installed">
+                  Open Terminal and check:
+                  <CodeBlock>python3 --version</CodeBlock>
+                </StepItem>
+                <StepItem number="2" title="Extract the downloaded ZIP">
+                  Unzip <strong>posyard-print-agent.zip</strong> into a permanent folder (e.g., <code>~/posyard-print-agent</code>).
+                </StepItem>
+                <StepItem number="3" title="Run the setup script">
+                  Inside Terminal, run:
+                  <CodeBlock>{`cd ~/posyard-print-agent\nbash setup_and_run.sh`}</CodeBlock>
+                  On future days, run <code>bash run.sh</code>.
+                </StepItem>
+                <StepItem number="4" title="Ensure your printer is added in CUPS">
+                  On macOS/Linux, the agent lists and prints via <code>lpstat</code> / <code>lp -o raw</code>. Add your thermal printer in System Settings or CUPS (<code>http://localhost:631</code>).
+                </StepItem>
+                <StepItem number="5" title="Connect PosYard in Settings">
+                  Copy the URL/IP displayed in Terminal, paste it in <strong>Settings → Thermal Printer</strong>, pick your printer, and run <strong>Test Print</strong>.
+                </StepItem>
+              </Stack>
+            )}
+          </Box>
+
+          <Divider />
+
+          {/* Live Connection Check */}
+          <Paper variant="outlined" sx={{ p: 2 }}>
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              justifyContent="space-between"
+              alignItems={{ xs: 'stretch', sm: 'center' }}
+              spacing={1.5}
+            >
+              <Box>
+                <Typography variant="subtitle2" fontWeight={700}>
+                  Configured Agent Address: <code>{agentBaseUrl}</code>
+                </Typography>
+                {agentStatus === 'online' && agentInfo ? (
+                  <Typography variant="caption" color="success.main">
+                    Connected — Agent v{agentInfo.version} on {agentInfo.hostname} ({agentInfo.platform}, {agentInfo.printers_count} printer(s) detected)
+                  </Typography>
+                ) : agentStatus === 'offline' ? (
+                  <Typography variant="caption" color="error.main">
+                    {agentError || 'Not reachable yet. Make sure the agent window is running.'}
+                  </Typography>
+                ) : (
+                  <Typography variant="caption" color="text.secondary">
+                    Click &quot;Check Connection&quot; once the agent window is open.
+                  </Typography>
+                )}
+              </Box>
+              <Button
+                variant="outlined"
+                startIcon={<RefreshRoundedIcon />}
+                onClick={handleCheck}
+                disabled={agentStatus === 'checking'}
+                sx={{ whiteSpace: 'nowrap' }}
+              >
+                {agentStatus === 'checking' ? 'Checking...' : 'Check Connection'}
+              </Button>
+            </Stack>
+          </Paper>
+
+          <Alert severity="info">
+            <strong>Printing from another PC or tablet on the same Wi-Fi?</strong> Use the printer PC&apos;s Network IP (e.g., <code>192.168.1.25</code>) in Settings and allow TCP port <strong>8000</strong> through Windows Defender Firewall.
+          </Alert>
+        </Stack>
+      </DialogContent>
+
+      <DialogActions sx={{ px: 3, py: 2, justifyContent: 'space-between' }}>
+        <Button onClick={onClose} color="inherit" variant="outlined">
+          Close
+        </Button>
+        <Button
+          variant="contained"
+          startIcon={<SettingsRoundedIcon />}
+          onClick={() => {
+            onClose();
+            navigate('/settings');
+          }}
+        >
+          Open Printer Settings
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

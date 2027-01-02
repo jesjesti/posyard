@@ -36,9 +36,16 @@ import PictureAsPdfRoundedIcon from '@mui/icons-material/PictureAsPdfRounded';
 import CancelRoundedIcon from '@mui/icons-material/CancelRounded';
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded';
 import PersonAddAlt1RoundedIcon from '@mui/icons-material/PersonAddAlt1Rounded';
+import PrintRoundedIcon from '@mui/icons-material/PrintRounded';
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
+import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
+import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
+import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded';
+import { useNavigate } from 'react-router-dom';
 import api, { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useCashCheck } from '../context/CashCheckContext';
+import { usePrinter } from '../context/PrinterContext';
 import { useToast } from '../context/ToastContext';
 import {
   CUSTOMER_TYPE_LABELS,
@@ -59,9 +66,25 @@ import StatusChip from '../components/StatusChip';
 const emptyItem = () => ({ product_id: '', quantity: '1', unit_price: '' });
 
 export default function SalesPage() {
+  const navigate = useNavigate();
   const { user, tenantParams, selectedTenantId, showTenantColumn, isSuperAdmin, yards } = useAuth();
   const { cashCheckPending, openCashDialog } = useCashCheck();
-  const { showSuccess, showError } = useToast();
+  const {
+    settings: printerSettings,
+    settingsLoaded: printerSettingsLoaded,
+    agentBaseUrl,
+    agentStatus,
+    checkHealth: checkAgentHealth,
+    printGatePass,
+    openAgentGuide,
+  } = usePrinter();
+  const { showSuccess, showError, showToast } = useToast();
+
+  const [printOnSave, setPrintOnSave] = useState(true);
+  const [reprintingId, setReprintingId] = useState(null);
+
+  const copiesCount = Number(printerSettings?.print_config?.copies_count || 2);
+  const isBackdatedSale = Boolean(form.sale_date && form.sale_date < todayInput());
 
   const [sales, setSales] = useState([]);
   const [products, setProducts] = useState([]);
@@ -185,6 +208,37 @@ export default function SalesPage() {
     return () => clearTimeout(timer);
   }, [loadAll]);
 
+  // Check whether the local thermal print agent is running when entering Sales
+  useEffect(() => {
+    if (printerSettingsLoaded && printerSettings?.require_agent_for_sales) {
+      checkAgentHealth();
+    }
+  }, [printerSettingsLoaded, printerSettings?.agent_host, printerSettings?.agent_port, printerSettings?.require_agent_for_sales]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handlePrintSaleGatePass = async (saleObj, opts = {}) => {
+    const targetId = saleObj?.id;
+    if (!targetId && !saleObj?.items) return;
+    setReprintingId(targetId || 'new');
+    try {
+      let fullSale = saleObj;
+      if (!Array.isArray(saleObj?.items) || saleObj.items.length === 0) {
+        const { data } = await api.get(`/sales/${targetId}`);
+        fullSale = data.sale;
+      }
+      const res = await printGatePass(fullSale, opts);
+      const count = res?.copies_printed || (opts.copyLabel ? 1 : copiesCount);
+      showSuccess(
+        count === 1
+          ? `Gate pass (${opts.copyLabel || '1 copy'}) sent to ${printerSettings.printer_name}.`
+          : `${count} gate pass copies sent to ${printerSettings.printer_name}.`
+      );
+    } catch (err) {
+      showToast(`Gate pass not printed: ${err.message || 'Check print agent.'}`, 'warning');
+    } finally {
+      setReprintingId(null);
+    }
+  };
+
   const openCreate = () => {
     setForm({
       tenant_id: isSuperAdmin ? (selectedTenantId !== 'all' ? selectedTenantId : yards[0] ? String(yards[0].id) : '') : String(user?.id || ''),
@@ -207,6 +261,10 @@ export default function SalesPage() {
       comments: '',
       items: [emptyItem()],
     });
+    setPrintOnSave(Boolean(printerSettings?.auto_print_on_sale));
+    if (printerSettings?.require_agent_for_sales) {
+      checkAgentHealth();
+    }
     setCreateOpen(true);
   };
 
@@ -302,10 +360,31 @@ export default function SalesPage() {
         paid_amount: form.sale_payment_type === 'CREDIT' ? 0 : form.sale_payment_type === 'PARTIAL' ? form.paid_amount : finalAmount,
       };
       const { data } = await api.post('/sales', payload);
-      showSuccess(`Sale ${data.sale.invoice_number} saved!`);
+      const savedSale = data.sale;
+      showSuccess(`Sale ${savedSale.invoice_number} saved!`);
       setCreateOpen(false);
       loadAll();
-      openDetails(data.sale);
+      openDetails(savedSale);
+
+      if (printOnSave) {
+        if (!printerSettings?.printer_name) {
+          showToast(
+            'Sale saved! No thermal printer selected — configure one in Settings to print gate passes.',
+            'warning'
+          );
+        } else {
+          try {
+            const printRes = await printGatePass(savedSale);
+            const count = printRes?.copies_printed || copiesCount;
+            showSuccess(`Gate pass printed (${count} ${count === 1 ? 'copy' : 'copies'}) on ${printerSettings.printer_name}!`);
+          } catch (printErr) {
+            showToast(
+              `Sale saved, but thermal print failed: ${printErr.message || 'Agent unreachable'}. You can reprint from the invoice.`,
+              'warning'
+            );
+          }
+        }
+      }
     } catch (err) {
       showError(getErrorMessage(err));
     } finally {
@@ -356,6 +435,48 @@ export default function SalesPage() {
 
   return (
     <Box>
+      {printerSettings?.require_agent_for_sales && agentStatus === 'offline' && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2 }}
+          action={
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+              <Button
+                color="inherit"
+                size="small"
+                variant="outlined"
+                startIcon={<RefreshRoundedIcon />}
+                onClick={() => checkAgentHealth()}
+                sx={{ whiteSpace: 'nowrap' }}
+              >
+                Retry
+              </Button>
+              <Button
+                color="inherit"
+                size="small"
+                variant="outlined"
+                onClick={openAgentGuide}
+                sx={{ whiteSpace: 'nowrap' }}
+              >
+                Setup Guide
+              </Button>
+              <Button
+                color="inherit"
+                size="small"
+                variant="outlined"
+                startIcon={<SettingsRoundedIcon />}
+                onClick={() => navigate('/settings')}
+                sx={{ whiteSpace: 'nowrap' }}
+              >
+                Settings
+              </Button>
+            </Stack>
+          }
+        >
+          <strong>Thermal Print Agent is offline</strong> (<code>{agentBaseUrl}</code>). You can still record sales, or start the agent to auto-print gate passes.
+        </Alert>
+      )}
+
       <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid item xs={12} sm={6}>
           <Paper variant="outlined" sx={{ p: 2 }}>
@@ -392,15 +513,54 @@ export default function SalesPage() {
           onPrint={() => setPrintOpen(true)}
           countLabel={`${sales.length} bill(s)`}
           actions={
-            <Button
-              size="small"
-              variant="contained"
-              startIcon={<AddRoundedIcon />}
-              onClick={openCreate}
-              sx={{ height: 38, whiteSpace: 'nowrap', borderRadius: '10px' }}
-            >
-              New Sale Bill
-            </Button>
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Tooltip
+                title={
+                  agentStatus === 'online'
+                    ? `Agent Online at ${agentBaseUrl}${printerSettings?.printer_name ? ` — Printer: ${printerSettings.printer_name}` : ''}`
+                    : agentStatus === 'offline'
+                    ? `Print Agent Offline (${agentBaseUrl}) — Click to retry`
+                    : 'Click to check Thermal Print Agent status'
+                }
+              >
+                <Chip
+                  size="small"
+                  onClick={() => checkAgentHealth()}
+                  icon={
+                    agentStatus === 'online' ? (
+                      <CheckCircleRoundedIcon />
+                    ) : agentStatus === 'offline' ? (
+                      <ErrorOutlineRoundedIcon />
+                    ) : (
+                      <PrintRoundedIcon />
+                    )
+                  }
+                  color={agentStatus === 'online' ? 'success' : agentStatus === 'offline' ? 'error' : 'default'}
+                  variant={agentStatus === 'online' ? 'filled' : 'outlined'}
+                  label={
+                    agentStatus === 'online'
+                      ? printerSettings?.printer_name
+                        ? `Printer Ready`
+                        : 'Agent Online'
+                      : agentStatus === 'checking'
+                      ? 'Checking...'
+                      : agentStatus === 'offline'
+                      ? 'Agent Offline'
+                      : 'Check Printer'
+                  }
+                  sx={{ cursor: 'pointer', fontWeight: 600 }}
+                />
+              </Tooltip>
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={<AddRoundedIcon />}
+                onClick={openCreate}
+                sx={{ height: 38, whiteSpace: 'nowrap', borderRadius: '10px' }}
+              >
+                New Sale Bill
+              </Button>
+            </Stack>
           }
           filters={
             <>
@@ -504,6 +664,20 @@ export default function SalesPage() {
                       <StatusChip status={s.status === 'CANCELLED' ? 'CANCELLED' : s.payment_status} />
                     </TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                      {s.status === 'COMPLETED' && (
+                        <Tooltip title={`Print Thermal Gate Pass (${copiesCount} ${copiesCount === 1 ? 'copy' : 'copies'})`}>
+                          <span>
+                            <IconButton
+                              size="small"
+                              color="primary"
+                              disabled={reprintingId === s.id}
+                              onClick={() => handlePrintSaleGatePass(s)}
+                            >
+                              <PrintRoundedIcon fontSize="small" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                      )}
                       <Tooltip title="Print / Download PDF Invoice">
                         <IconButton size="small" color="secondary" onClick={() => openPdf(s.id)}>
                           <PictureAsPdfRoundedIcon fontSize="small" />
@@ -994,6 +1168,55 @@ export default function SalesPage() {
                         </Stack>
                       </Paper>
 
+                      <Paper
+                        variant="outlined"
+                        sx={{
+                          px: 1.5,
+                          py: 1,
+                          bgcolor: printOnSave ? 'background.paper' : 'action.hover',
+                          borderColor: printOnSave && agentStatus === 'offline' ? 'warning.main' : 'divider',
+                        }}
+                      >
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              checked={printOnSave}
+                              onChange={(e) => setPrintOnSave(e.target.checked)}
+                              color="primary"
+                            />
+                          }
+                          label={
+                            <Box>
+                              <Typography variant="body2" fontWeight={700}>
+                                Print Gate Pass ({copiesCount === 2 ? '2 Copies' : '1 Copy'})
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                {printOnSave
+                                  ? copiesCount === 2
+                                    ? 'Prints Operator Copy + Driver Reference Copy'
+                                    : 'Prints 1 gate pass copy'
+                                  : 'Skipped (e.g., previous-day or office-only entry)'}
+                              </Typography>
+                            </Box>
+                          }
+                        />
+                        {isBackdatedSale && printOnSave && (
+                          <Alert severity="info" sx={{ mt: 1, py: 0, fontSize: '0.75rem' }}>
+                            Previous-day sale date selected — uncheck if no gate pass is needed.
+                          </Alert>
+                        )}
+                        {printOnSave && agentStatus === 'offline' && (
+                          <Alert severity="warning" sx={{ mt: 1, py: 0, fontSize: '0.75rem' }}>
+                            Print agent is offline. Sale will still save; you can reprint later.
+                          </Alert>
+                        )}
+                        {printOnSave && !printerSettings?.printer_name && (
+                          <Alert severity="warning" sx={{ mt: 1, py: 0, fontSize: '0.75rem' }}>
+                            No printer selected yet. Configure one in Settings → Thermal Printer.
+                          </Alert>
+                        )}
+                      </Paper>
+
                       {balanceAmount > 0 && !form.customer_id && (
                         <Alert severity="warning">
                           Select a saved Customer above to save a Credit or Partial bill.
@@ -1037,9 +1260,22 @@ export default function SalesPage() {
             </Typography>
           </Box>
           {viewModal.data && (
-            <Button variant="contained" color="secondary" startIcon={<PictureAsPdfRoundedIcon />} onClick={() => openPdf(viewModal.data.id)}>
-              Print / Open PDF
-            </Button>
+            <Stack direction="row" spacing={1} flexWrap="wrap" justifyContent="flex-end">
+              <Button
+                variant="outlined"
+                color="primary"
+                startIcon={<PrintRoundedIcon />}
+                disabled={reprintingId === viewModal.data.id}
+                onClick={() => handlePrintSaleGatePass(viewModal.data)}
+              >
+                {reprintingId === viewModal.data.id
+                  ? 'Printing...'
+                  : `Gate Pass (${copiesCount === 2 ? '2 Copies' : '1 Copy'})`}
+              </Button>
+              <Button variant="contained" color="secondary" startIcon={<PictureAsPdfRoundedIcon />} onClick={() => openPdf(viewModal.data.id)}>
+                Print / Open PDF
+              </Button>
+            </Stack>
           )}
         </DialogTitle>
         <DialogContent dividers>
@@ -1135,15 +1371,49 @@ export default function SalesPage() {
             </Stack>
           )}
         </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2 }}>
-          <Button onClick={() => setViewModal({ open: false, data: null, loading: false })} variant="outlined" color="inherit">
-            Close
-          </Button>
-          {viewModal.data && (
-            <Button variant="contained" color="secondary" startIcon={<PictureAsPdfRoundedIcon />} onClick={() => openPdf(viewModal.data.id)}>
-              Open PDF Invoice
+        <DialogActions sx={{ px: 3, py: 2, justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+          <Box>
+            {viewModal.data && copiesCount >= 2 && (
+              <Stack direction="row" spacing={1}>
+                <Button
+                  size="small"
+                  variant="text"
+                  startIcon={<PrintRoundedIcon fontSize="small" />}
+                  disabled={reprintingId === viewModal.data.id}
+                  onClick={() =>
+                    handlePrintSaleGatePass(viewModal.data, {
+                      copyLabel: printerSettings?.print_config?.copy_1_label || 'OPERATOR COPY (LOADING)',
+                    })
+                  }
+                >
+                  Operator Copy Only
+                </Button>
+                <Button
+                  size="small"
+                  variant="text"
+                  startIcon={<PrintRoundedIcon fontSize="small" />}
+                  disabled={reprintingId === viewModal.data.id}
+                  onClick={() =>
+                    handlePrintSaleGatePass(viewModal.data, {
+                      copyLabel: printerSettings?.print_config?.copy_2_label || 'DRIVER COPY (REFERENCE)',
+                    })
+                  }
+                >
+                  Driver Copy Only
+                </Button>
+              </Stack>
+            )}
+          </Box>
+          <Stack direction="row" spacing={1}>
+            <Button onClick={() => setViewModal({ open: false, data: null, loading: false })} variant="outlined" color="inherit">
+              Close
             </Button>
-          )}
+            {viewModal.data && (
+              <Button variant="contained" color="secondary" startIcon={<PictureAsPdfRoundedIcon />} onClick={() => openPdf(viewModal.data.id)}>
+                Open PDF Invoice
+              </Button>
+            )}
+          </Stack>
         </DialogActions>
       </Dialog>
 

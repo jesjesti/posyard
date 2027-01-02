@@ -18,7 +18,7 @@ const env = {
   },
   jwt: {
     secret: process.env.JWT_SECRET || 'dev_only_posyard_change_this_secret_in_production',
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
+    expiresIn: process.env.JWT_EXPIRES_IN || '8h',
     cookieName: process.env.COOKIE_NAME || 'posyard_token',
     cookieSecure: process.env.COOKIE_SECURE === 'true',
   },

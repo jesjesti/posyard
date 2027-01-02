@@ -362,7 +362,13 @@ router.post(
         );
       }
 
-      const [rows] = await conn.query(`SELECT * FROM sales WHERE id = ?`, [saleId]);
+      const [rows] = await conn.query(
+        `SELECT s.*, tv.driver_name AS transport_driver_name, tv.vehicle_number AS linked_vehicle_number
+         FROM sales s
+         LEFT JOIN transport_vehicles tv ON tv.id = s.transport_vehicle_id
+         WHERE s.id = ?`,
+        [saleId]
+      );
       return { ...rows[0], items: resolvedItems };
     });
 

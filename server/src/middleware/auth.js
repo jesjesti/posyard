@@ -2,6 +2,29 @@ const jwt = require('jsonwebtoken');
 const env = require('../config/env');
 const { getPool } = require('../config/db');
 
+function parseDurationMs(value, fallbackMs = 8 * 60 * 60 * 1000) {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value * 1000;
+  }
+  const str = String(value || '').trim().toLowerCase();
+  const match = str.match(/^(\d+)\s*(ms|s|m|h|d)?$/);
+  if (!match) return fallbackMs;
+  const amount = Number(match[1]);
+  const unit = match[2] || 's';
+  const multipliers = {
+    ms: 1,
+    s: 1000,
+    m: 60 * 1000,
+    h: 60 * 60 * 1000,
+    d: 24 * 60 * 60 * 1000,
+  };
+  return amount * (multipliers[unit] || 1000);
+}
+
+function getSessionMaxAgeMs() {
+  return parseDurationMs(env.jwt.expiresIn, 8 * 60 * 60 * 1000);
+}
+
 function setAuthCookie(res, payload) {
   const token = jwt.sign(payload, env.jwt.secret, { expiresIn: env.jwt.expiresIn });
   res.cookie(env.jwt.cookieName, token, {
@@ -9,7 +32,7 @@ function setAuthCookie(res, payload) {
     secure: env.jwt.cookieSecure,
     sameSite: 'lax',
     path: '/',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    maxAge: getSessionMaxAgeMs(),
   });
   return token;
 }
@@ -31,6 +54,11 @@ async function requireAuth(req, res, next) {
     }
 
     const decoded = jwt.verify(token, env.jwt.secret);
+    const maxAgeMs = getSessionMaxAgeMs();
+    if (decoded.iat && Date.now() - decoded.iat * 1000 > maxAgeMs) {
+      clearAuthCookie(res);
+      return res.status(401).json({ message: 'Session expired. Please log in again.' });
+    }
     const pool = getPool();
     const [rows] = await pool.query(
       `SELECT id, username, business_name, phone, address, is_super_admin, is_active, is_deleted, created_at
