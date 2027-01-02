@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Alert,
@@ -10,10 +10,12 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  Grid,
   Paper,
   Stack,
   Tab,
   Tabs,
+  TextField,
   Typography,
 } from '@mui/material';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
@@ -22,9 +24,11 @@ import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded';
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
+import SaveRoundedIcon from '@mui/icons-material/SaveRounded';
 import api, { getErrorMessage } from '../api/client';
 import { usePrinter } from '../context/PrinterContext';
 import { useToast } from '../context/ToastContext';
+import { buildAgentBaseUrl, normalizeAgentHost } from '../utils/printAgent';
 
 function CodeBlock({ children }) {
   return (
@@ -82,9 +86,24 @@ function StepItem({ number, title, children }) {
 export default function PrintAgentGuideDialog({ open, onClose }) {
   const navigate = useNavigate();
   const { showSuccess, showError } = useToast();
-  const { agentBaseUrl, agentStatus, agentInfo, agentError, checkHealth } = usePrinter();
+  const { settings, agentStatus, agentInfo, agentError, checkHealth, saveSettings } = usePrinter();
   const [tab, setTab] = useState(0); // 0 = Windows, 1 = macOS / Linux
   const [downloading, setDownloading] = useState(false);
+  const [draftHost, setDraftHost] = useState(settings?.agent_host || 'localhost');
+  const [draftPort, setDraftPort] = useState(settings?.agent_port || 8000);
+  const [savingAddress, setSavingAddress] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setDraftHost(settings?.agent_host || 'localhost');
+      setDraftPort(settings?.agent_port || 8000);
+    }
+  }, [open, settings?.agent_host, settings?.agent_port]);
+
+  const draftBaseUrl = buildAgentBaseUrl(draftHost, draftPort);
+  const isAddressDirty =
+    normalizeAgentHost(draftHost) !== normalizeAgentHost(settings?.agent_host || 'localhost') ||
+    Number(draftPort || 8000) !== Number(settings?.agent_port || 8000);
 
   const handleDownload = async () => {
     setDownloading(true);
@@ -108,11 +127,40 @@ export default function PrintAgentGuideDialog({ open, onClose }) {
   };
 
   const handleCheck = async () => {
-    const result = await checkHealth();
+    const result = await checkHealth(draftHost, draftPort);
     if (result.ok) {
       showSuccess(`Print Agent is running at ${result.info.base_url}!`);
     } else {
-      showError(result.error || 'Agent is not reachable yet.');
+      showError(result.error || `Agent is not reachable at ${draftBaseUrl}.`);
+    }
+  };
+
+  const handleSaveAddress = async () => {
+    const cleanHost = normalizeAgentHost(draftHost);
+    const cleanPort = Number(draftPort);
+    if (!Number.isInteger(cleanPort) || cleanPort < 1 || cleanPort > 65535) {
+      showError('Port must be a number between 1 and 65535.');
+      return;
+    }
+    setSavingAddress(true);
+    try {
+      await saveSettings({
+        ...settings,
+        agent_host: cleanHost,
+        agent_port: cleanPort,
+      });
+      setDraftHost(cleanHost);
+      setDraftPort(cleanPort);
+      const checkRes = await checkHealth(cleanHost, cleanPort);
+      if (checkRes.ok) {
+        showSuccess(`Agent IP saved & connected at ${checkRes.info.base_url}!`);
+      } else {
+        showSuccess(`Agent address saved (${buildAgentBaseUrl(cleanHost, cleanPort)}). Start the agent to connect.`);
+      }
+    } catch (err) {
+      showError(getErrorMessage(err, 'Failed to save agent IP/port.'));
+    } finally {
+      setSavingAddress(false);
     }
   };
 
@@ -251,42 +299,79 @@ export default function PrintAgentGuideDialog({ open, onClose }) {
 
           <Divider />
 
-          {/* Live Connection Check */}
-          <Paper variant="outlined" sx={{ p: 2 }}>
-            <Stack
-              direction={{ xs: 'column', sm: 'row' }}
-              justifyContent="space-between"
-              alignItems={{ xs: 'stretch', sm: 'center' }}
-              spacing={1.5}
-            >
-              <Box>
-                <Typography variant="subtitle2" fontWeight={700}>
-                  Configured Agent Address: <code>{agentBaseUrl}</code>
-                </Typography>
-                {agentStatus === 'online' && agentInfo ? (
-                  <Typography variant="caption" color="success.main">
-                    Connected — Agent v{agentInfo.version} on {agentInfo.hostname} ({agentInfo.platform}, {agentInfo.printers_count} printer(s) detected)
-                  </Typography>
-                ) : agentStatus === 'offline' ? (
-                  <Typography variant="caption" color="error.main">
-                    {agentError || 'Not reachable yet. Make sure the agent window is running.'}
-                  </Typography>
-                ) : (
-                  <Typography variant="caption" color="text.secondary">
-                    Click &quot;Check Connection&quot; once the agent window is open.
-                  </Typography>
+          {/* Live Connection Check & IP Editor */}
+          <Paper variant="outlined" sx={{ p: 2.25, bgcolor: 'background.toolbar' }}>
+            <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1.5 }}>
+              Test &amp; Configure Agent Address
+            </Typography>
+            <Grid container spacing={1.5} alignItems="flex-start">
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  label="Agent IP / Hostname"
+                  placeholder="localhost or 192.168.1.25"
+                  value={draftHost}
+                  onChange={(e) => setDraftHost(e.target.value)}
+                  helperText="Use 'localhost' on the same PC, or LAN IP from another device."
+                  sx={{ bgcolor: 'background.paper' }}
+                />
+              </Grid>
+              <Grid item xs={4} sm={2}>
+                <TextField
+                  label="Port"
+                  type="number"
+                  inputProps={{ min: 1, max: 65535 }}
+                  value={draftPort}
+                  onChange={(e) => setDraftPort(e.target.value)}
+                  sx={{ bgcolor: 'background.paper' }}
+                />
+              </Grid>
+              <Grid item xs={8} sm={4}>
+                <Stack direction="row" spacing={1}>
+                  <Button
+                    fullWidth
+                    variant="outlined"
+                    startIcon={<RefreshRoundedIcon />}
+                    onClick={handleCheck}
+                    disabled={agentStatus === 'checking'}
+                    sx={{ height: 42, whiteSpace: 'nowrap' }}
+                  >
+                    {agentStatus === 'checking' ? 'Testing...' : 'Test'}
+                  </Button>
+                  <Button
+                    fullWidth
+                    variant="contained"
+                    startIcon={<SaveRoundedIcon />}
+                    onClick={handleSaveAddress}
+                    disabled={savingAddress || !isAddressDirty}
+                    sx={{ height: 42, whiteSpace: 'nowrap' }}
+                  >
+                    {savingAddress ? 'Saving...' : 'Save IP'}
+                  </Button>
+                </Stack>
+              </Grid>
+            </Grid>
+
+            <Box sx={{ mt: 1.5 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.4 }}>
+                Target Address: <code>{draftBaseUrl}</code>
+                {isAddressDirty && (
+                  <Chip label="Unsaved" size="small" color="warning" variant="outlined" sx={{ ml: 1, height: 18, fontSize: '0.68rem' }} />
                 )}
-              </Box>
-              <Button
-                variant="outlined"
-                startIcon={<RefreshRoundedIcon />}
-                onClick={handleCheck}
-                disabled={agentStatus === 'checking'}
-                sx={{ whiteSpace: 'nowrap' }}
-              >
-                {agentStatus === 'checking' ? 'Checking...' : 'Check Connection'}
-              </Button>
-            </Stack>
+              </Typography>
+              {agentStatus === 'online' && agentInfo ? (
+                <Typography variant="caption" color="success.main" fontWeight={600}>
+                  Connected — Agent v{agentInfo.version} on {agentInfo.hostname} ({agentInfo.platform}, {agentInfo.printers_count} printer(s) detected)
+                </Typography>
+              ) : agentStatus === 'offline' ? (
+                <Typography variant="caption" color="error.main">
+                  {agentError || 'Not reachable yet. Make sure the agent window is running.'}
+                </Typography>
+              ) : (
+                <Typography variant="caption" color="text.secondary">
+                  Enter the IP where the agent is running and click &quot;Test&quot;.
+                </Typography>
+              )}
+            </Box>
           </Paper>
 
           <Alert severity="info">
