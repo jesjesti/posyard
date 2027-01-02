@@ -39,8 +39,7 @@ import PersonAddAlt1RoundedIcon from '@mui/icons-material/PersonAddAlt1Rounded';
 import PrintRoundedIcon from '@mui/icons-material/PrintRounded';
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
-import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
-import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import { useNavigate } from 'react-router-dom';
 import api, { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -83,8 +82,8 @@ export default function SalesPage() {
   const [printOnSave, setPrintOnSave] = useState(true);
   const [reprintingId, setReprintingId] = useState(null);
 
-  const copiesCount = Number(printerSettings?.print_config?.copies_count || 2);
-  const isBackdatedSale = Boolean(form.sale_date && form.sale_date < todayInput());
+  const operatorCopyLabel = printerSettings?.print_config?.copy_1_label || 'OPERATOR COPY (LOADING)';
+  const customerCopyLabel = printerSettings?.print_config?.copy_2_label || 'CUSTOMER COPY (REFERENCE)';
 
   const [sales, setSales] = useState([]);
   const [products, setProducts] = useState([]);
@@ -119,6 +118,8 @@ export default function SalesPage() {
     comments: '',
     items: [emptyItem()],
   });
+
+  const isBackdatedSale = Boolean(form.sale_date && form.sale_date < todayInput());
 
   const [viewModal, setViewModal] = useState({ open: false, data: null, loading: false });
   const [cancelConfirm, setCancelConfirm] = useState({ open: false, sale: null, loading: false });
@@ -225,13 +226,9 @@ export default function SalesPage() {
         const { data } = await api.get(`/sales/${targetId}`);
         fullSale = data.sale;
       }
-      const res = await printGatePass(fullSale, opts);
-      const count = res?.copies_printed || (opts.copyLabel ? 1 : copiesCount);
-      showSuccess(
-        count === 1
-          ? `Gate pass (${opts.copyLabel || '1 copy'}) sent to ${printerSettings.printer_name}.`
-          : `${count} gate pass copies sent to ${printerSettings.printer_name}.`
-      );
+      await printGatePass(fullSale, opts);
+      const label = opts.copyLabel || 'Gate pass';
+      showSuccess(`${label} sent to ${printerSettings.printer_name}.`);
     } catch (err) {
       showToast(`Gate pass not printed: ${err.message || 'Check print agent.'}`, 'warning');
     } finally {
@@ -374,12 +371,13 @@ export default function SalesPage() {
           );
         } else {
           try {
-            const printRes = await printGatePass(savedSale);
-            const count = printRes?.copies_printed || copiesCount;
-            showSuccess(`Gate pass printed (${count} ${count === 1 ? 'copy' : 'copies'}) on ${printerSettings.printer_name}!`);
+            await printGatePass(savedSale, { copyLabel: operatorCopyLabel });
+            showSuccess(
+              `Operator Copy printed on ${printerSettings.printer_name}! Print Customer Copy from the invoice if needed.`
+            );
           } catch (printErr) {
             showToast(
-              `Sale saved, but thermal print failed: ${printErr.message || 'Agent unreachable'}. You can reprint from the invoice.`,
+              `Sale saved, but Operator Copy failed to print: ${printErr.message || 'Agent unreachable'}. You can reprint from the invoice.`,
               'warning'
             );
           }
@@ -513,54 +511,15 @@ export default function SalesPage() {
           onPrint={() => setPrintOpen(true)}
           countLabel={`${sales.length} bill(s)`}
           actions={
-            <Stack direction="row" spacing={1} alignItems="center">
-              <Tooltip
-                title={
-                  agentStatus === 'online'
-                    ? `Agent Online at ${agentBaseUrl}${printerSettings?.printer_name ? ` — Printer: ${printerSettings.printer_name}` : ''}`
-                    : agentStatus === 'offline'
-                    ? `Print Agent Offline (${agentBaseUrl}) — Click to retry`
-                    : 'Click to check Thermal Print Agent status'
-                }
-              >
-                <Chip
-                  size="small"
-                  onClick={() => checkAgentHealth()}
-                  icon={
-                    agentStatus === 'online' ? (
-                      <CheckCircleRoundedIcon />
-                    ) : agentStatus === 'offline' ? (
-                      <ErrorOutlineRoundedIcon />
-                    ) : (
-                      <PrintRoundedIcon />
-                    )
-                  }
-                  color={agentStatus === 'online' ? 'success' : agentStatus === 'offline' ? 'error' : 'default'}
-                  variant={agentStatus === 'online' ? 'filled' : 'outlined'}
-                  label={
-                    agentStatus === 'online'
-                      ? printerSettings?.printer_name
-                        ? `Printer Ready`
-                        : 'Agent Online'
-                      : agentStatus === 'checking'
-                      ? 'Checking...'
-                      : agentStatus === 'offline'
-                      ? 'Agent Offline'
-                      : 'Check Printer'
-                  }
-                  sx={{ cursor: 'pointer', fontWeight: 600 }}
-                />
-              </Tooltip>
-              <Button
-                size="small"
-                variant="contained"
-                startIcon={<AddRoundedIcon />}
-                onClick={openCreate}
-                sx={{ height: 38, whiteSpace: 'nowrap', borderRadius: '10px' }}
-              >
-                New Sale Bill
-              </Button>
-            </Stack>
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<AddRoundedIcon />}
+              onClick={openCreate}
+              sx={{ height: 38, whiteSpace: 'nowrap', borderRadius: '10px' }}
+            >
+              New Sale Bill
+            </Button>
           }
           filters={
             <>
@@ -664,20 +623,6 @@ export default function SalesPage() {
                       <StatusChip status={s.status === 'CANCELLED' ? 'CANCELLED' : s.payment_status} />
                     </TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                      {s.status === 'COMPLETED' && (
-                        <Tooltip title={`Print Thermal Gate Pass (${copiesCount} ${copiesCount === 1 ? 'copy' : 'copies'})`}>
-                          <span>
-                            <IconButton
-                              size="small"
-                              color="primary"
-                              disabled={reprintingId === s.id}
-                              onClick={() => handlePrintSaleGatePass(s)}
-                            >
-                              <PrintRoundedIcon fontSize="small" />
-                            </IconButton>
-                          </span>
-                        </Tooltip>
-                      )}
                       <Tooltip title="Print / Download PDF Invoice">
                         <IconButton size="small" color="secondary" onClick={() => openPdf(s.id)}>
                           <PictureAsPdfRoundedIcon fontSize="small" />
@@ -1188,13 +1133,11 @@ export default function SalesPage() {
                           label={
                             <Box>
                               <Typography variant="body2" fontWeight={700}>
-                                Print Gate Pass ({copiesCount === 2 ? '2 Copies' : '1 Copy'})
+                                Print Operator Copy (Gate Pass)
                               </Typography>
                               <Typography variant="caption" color="text.secondary">
                                 {printOnSave
-                                  ? copiesCount === 2
-                                    ? 'Prints Operator Copy + Customer Copy'
-                                    : 'Prints 1 gate pass copy'
+                                  ? 'Mandatory on live sales — Customer Copy can be printed manually after'
                                   : 'Skipped (e.g., previous-day or office-only entry)'}
                               </Typography>
                             </Box>
@@ -1251,7 +1194,7 @@ export default function SalesPage() {
 
       {/* View Invoice Popup */}
       <Dialog open={viewModal.open} onClose={() => setViewModal({ open: false, data: null, loading: false })} maxWidth="md" fullWidth>
-        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>
           <Box>
             <Typography variant="h6">Invoice {viewModal.data?.invoice_number || ''}</Typography>
             <Typography variant="body2" color="text.secondary">
@@ -1259,24 +1202,16 @@ export default function SalesPage() {
               {viewModal.data?.is_gst_applied ? ' • GST Bill Requested (Info Only)' : ''}
             </Typography>
           </Box>
-          {viewModal.data && (
-            <Stack direction="row" spacing={1} flexWrap="wrap" justifyContent="flex-end">
-              <Button
-                variant="outlined"
-                color="primary"
-                startIcon={<PrintRoundedIcon />}
-                disabled={reprintingId === viewModal.data.id}
-                onClick={() => handlePrintSaleGatePass(viewModal.data)}
-              >
-                {reprintingId === viewModal.data.id
-                  ? 'Printing...'
-                  : `Gate Pass (${copiesCount === 2 ? '2 Copies' : '1 Copy'})`}
-              </Button>
-              <Button variant="contained" color="secondary" startIcon={<PictureAsPdfRoundedIcon />} onClick={() => openPdf(viewModal.data.id)}>
-                Print / Open PDF
-              </Button>
-            </Stack>
-          )}
+          <Button
+            size="small"
+            variant="outlined"
+            color="inherit"
+            startIcon={<CloseRoundedIcon fontSize="small" />}
+            onClick={() => setViewModal({ open: false, data: null, loading: false })}
+            sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+          >
+            Close
+          </Button>
         </DialogTitle>
         <DialogContent dividers>
           {viewModal.loading || !viewModal.data ? (
@@ -1371,49 +1306,32 @@ export default function SalesPage() {
             </Stack>
           )}
         </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2, justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-          <Box>
-            {viewModal.data && copiesCount >= 2 && (
-              <Stack direction="row" spacing={1}>
-                <Button
-                  size="small"
-                  variant="text"
-                  startIcon={<PrintRoundedIcon fontSize="small" />}
-                  disabled={reprintingId === viewModal.data.id}
-                  onClick={() =>
-                    handlePrintSaleGatePass(viewModal.data, {
-                      copyLabel: printerSettings?.print_config?.copy_1_label || 'OPERATOR COPY (LOADING)',
-                    })
-                  }
-                >
-                  Operator Copy Only
-                </Button>
-                <Button
-                  size="small"
-                  variant="text"
-                  startIcon={<PrintRoundedIcon fontSize="small" />}
-                  disabled={reprintingId === viewModal.data.id}
-                  onClick={() =>
-                    handlePrintSaleGatePass(viewModal.data, {
-                      copyLabel: printerSettings?.print_config?.copy_2_label || 'CUSTOMER COPY (REFERENCE)',
-                    })
-                  }
-                >
-                  Customer Copy Only
-                </Button>
-              </Stack>
-            )}
-          </Box>
-          <Stack direction="row" spacing={1}>
-            <Button onClick={() => setViewModal({ open: false, data: null, loading: false })} variant="outlined" color="inherit">
-              Close
-            </Button>
-            {viewModal.data && (
-              <Button variant="contained" color="secondary" startIcon={<PictureAsPdfRoundedIcon />} onClick={() => openPdf(viewModal.data.id)}>
-                Open PDF Invoice
+        <DialogActions sx={{ px: 3, py: 2, justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1 }}>
+          {viewModal.data && (
+            <Stack direction="row" spacing={1} flexWrap="wrap" justifyContent="flex-end">
+              <Button
+                variant="outlined"
+                color="primary"
+                startIcon={<PrintRoundedIcon />}
+                disabled={reprintingId === viewModal.data.id}
+                onClick={() => handlePrintSaleGatePass(viewModal.data, { copyLabel: operatorCopyLabel })}
+              >
+                Reprint Operator Copy
               </Button>
-            )}
-          </Stack>
+              <Button
+                variant="outlined"
+                color="primary"
+                startIcon={<PrintRoundedIcon />}
+                disabled={reprintingId === viewModal.data.id}
+                onClick={() => handlePrintSaleGatePass(viewModal.data, { copyLabel: customerCopyLabel })}
+              >
+                {reprintingId === viewModal.data.id ? 'Printing...' : 'Print Customer Copy'}
+              </Button>
+              <Button variant="contained" color="secondary" startIcon={<PictureAsPdfRoundedIcon />} onClick={() => openPdf(viewModal.data.id)}>
+                Download PDF Invoice
+              </Button>
+            </Stack>
+          )}
         </DialogActions>
       </Dialog>
 

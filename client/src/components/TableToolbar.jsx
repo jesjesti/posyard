@@ -16,12 +16,12 @@ import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FilterListRoundedIcon from '@mui/icons-material/FilterListRounded';
 import FilterAltOffRoundedIcon from '@mui/icons-material/FilterAltOffRounded';
-import PrintRoundedIcon from '@mui/icons-material/PrintRounded';
+import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 
 /**
  * Clean, single-row toolbar attached to table Cards.
  * - Left: Compact Search + single "Filters" button opening a neat Popover.
- * - Right: Count badge, compact Print PDF button, and primary screen actions.
+ * - Right: Count badge, compact Download PDF button, and primary screen actions.
  */
 export default function TableToolbar({
   search,
@@ -32,7 +32,7 @@ export default function TableToolbar({
   filterCount,
   onClearFilters,
   onPrint,
-  printLabel = 'Print',
+  printLabel = 'Download',
   countLabel,
   actions,
 }) {
@@ -248,12 +248,12 @@ export default function TableToolbar({
         )}
 
         {onPrint && (
-          <Tooltip title="Print PDF Report">
+          <Tooltip title="Download PDF Report">
             <Button
               size="small"
               variant="outlined"
               color="primary"
-              startIcon={<PrintRoundedIcon fontSize="small" />}
+              startIcon={<DownloadRoundedIcon fontSize="small" />}
               onClick={onPrint}
               sx={{
                 height: 38,

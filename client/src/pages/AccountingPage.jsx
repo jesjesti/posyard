@@ -760,7 +760,7 @@ export default function AccountingPage() {
               hasActiveFilters={Boolean(dbVoucher || dbMode || dbSource)}
               onClearFilters={() => { setDbSearch(''); setDbVoucher(''); setDbMode(''); setDbSource(''); }}
               onPrint={() => openPdf('/api/reports/daybook/pdf', { voucherType: dbVoucher, paymentMode: dbMode, source: dbSource, search: dbSearch })}
-              printLabel="Print Day Book"
+              printLabel="Download Day Book"
               countLabel={`${daybook.entries.length} voucher(s)`}
               filters={
                 <>
@@ -847,7 +847,7 @@ export default function AccountingPage() {
             hasActiveFilters={Boolean(jvVoucher)}
             onClearFilters={() => { setJvSearch(''); setJvVoucher(''); }}
             onPrint={() => openPdf('/api/reports/journal/pdf', { voucherType: jvVoucher })}
-            printLabel="Print Journal"
+            printLabel="Download Journal"
             countLabel={
               <Stack direction="row" spacing={0.5} alignItems="center" component="span">
                 <CheckCircleRoundedIcon sx={{ fontSize: 15, color: journal.trialBalance.is_balanced ? 'success.main' : 'error.main' }} />

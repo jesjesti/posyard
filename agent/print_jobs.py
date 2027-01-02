@@ -6,7 +6,6 @@ from printer_utils import (
     format_key_value,
     format_row,
     get_line_width,
-    invert,
     reset_printer,
     safe_encode,
     safe_text,
@@ -88,6 +87,14 @@ def resolve_copy_labels(payload, cfg):
     return [label] if label else [""]
 
 
+def is_customer_copy(copy_label, cfg):
+    label = safe_text(copy_label).strip().lower()
+    if not label:
+        return False
+    copy_2 = safe_text(cfg.get("copy_2_label") or "").strip().lower()
+    return (copy_2 and label == copy_2) or "customer" in label
+
+
 def build_gate_pass_lines(payload, cfg, copy_label=""):
     """Build structured preview lines (usable for both text preview and diagnostics)."""
     width = get_line_width(cfg.get("paper_width", "58mm"))
@@ -155,7 +162,7 @@ def build_gate_pass_lines(payload, cfg, copy_label=""):
             lines.append(("left", ln, False))
         lines.append(("left", sep, False))
 
-    if cfg.get("footer_line_1"):
+    if cfg.get("footer_line_1") and not is_customer_copy(copy_label, cfg):
         add_center(cfg["footer_line_1"])
     if cfg.get("footer_line_2"):
         add_center(cfg["footer_line_2"])
@@ -202,14 +209,13 @@ def build_gate_pass_bytes(payload, cfg, copy_label=""):
         output += safe_encode(safe_text(cfg["pass_title"]).strip()) + b"\n"
         output += bold(False)
 
-    # Copy badge (inverted highlight bar for instant operator vs driver recognition)
+    # Copy label (plain bold with brackets for crisp readability on thermal paper)
     if copy_label:
         output += b"\n"
-        output += invert(True)
         output += bold(True)
-        output += safe_encode(f" {copy_label} ") + b"\n"
+        for ln in wrap_text(f"[ {copy_label} ]", width):
+            output += safe_encode(ln + "\n")
         output += bold(False)
-        output += invert(False)
 
     # Metadata block
     output += set_alignment("left")
@@ -266,7 +272,7 @@ def build_gate_pass_bytes(payload, cfg, copy_label=""):
 
     # Footer
     output += set_alignment("center")
-    if cfg.get("footer_line_1"):
+    if cfg.get("footer_line_1") and not is_customer_copy(copy_label, cfg):
         for ln in wrap_text(cfg["footer_line_1"], width):
             output += safe_encode(ln + "\n")
     if cfg.get("footer_line_2"):
@@ -340,15 +346,13 @@ def printer_test(printer_name, raw_config=None):
     output += safe_encode("- Text Size & Bold\n")
     output += safe_encode("- Column Alignment\n")
     output += safe_encode("- Line Wrapping\n")
-    output += safe_encode("- Copy Badge Highlight\n")
+    output += safe_encode("- Copy Label Clarity\n")
     output += safe_encode("- Feed & Paper Cut\n\n")
 
     output += set_alignment("center")
-    output += invert(True)
     output += bold(True)
-    output += safe_encode(" OPERATOR COPY (SAMPLE) \n")
+    output += safe_encode("[ OPERATOR COPY (SAMPLE) ]\n")
     output += bold(False)
-    output += invert(False)
 
     output += safe_encode("\n" + sep_dash + "\n")
     if cfg.get("business_name"):

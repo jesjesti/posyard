@@ -268,7 +268,7 @@ export function buildGatePassPreview(settings, copyIndex = 0) {
       ? cfg.copy_2_label || 'CUSTOMER COPY (REFERENCE)'
       : cfg.copy_1_label || 'OPERATOR COPY (LOADING)';
   if (label) {
-    lines.push({ align: 'center', text: ` ${label} `, badge: true, bold: true });
+    lines.push({ align: 'center', text: `[ ${label} ]`, badge: true, bold: true });
   }
 
   lines.push({ align: 'left', text: sep });
@@ -297,7 +297,8 @@ export function buildGatePassPreview(settings, copyIndex = 0) {
     pushKV('Notes', sample.notes, false, 6);
     lines.push({ align: 'left', text: sep });
   }
-  if (cfg.footer_line_1) pushCenter(cfg.footer_line_1);
+  const isCustomerCopy = copyIndex === 1 && cfg.copies_count >= 2;
+  if (cfg.footer_line_1 && !isCustomerCopy) pushCenter(cfg.footer_line_1);
   if (cfg.footer_line_2) pushCenter(cfg.footer_line_2);
   lines.push({ align: 'center', text: '************' });
 

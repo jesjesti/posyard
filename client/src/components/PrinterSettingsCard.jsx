@@ -445,10 +445,10 @@ export default function PrinterSettingsCard() {
                         label={
                           <Box>
                             <Typography variant="body2" fontWeight={600}>
-                              Select thermal printing by default on new sales
+                              Auto-print Operator Copy on new sale
                             </Typography>
                             <Typography variant="caption" color="text.secondary">
-                              You can still uncheck it per bill (e.g., for backdated or office-only entries).
+                              Customer Copy is optional and printed manually from the invoice. You can still uncheck printing for backdated/office-only entries.
                             </Typography>
                           </Box>
                         }
@@ -567,7 +567,7 @@ export default function PrinterSettingsCard() {
 
                   <Grid item xs={12} sm={6}>
                     <TextField
-                      label="Footer Message Line 1"
+                      label="Footer Message Line 1 (Operator Copy only)"
                       value={pc.footer_line_1}
                       onChange={(e) => updateConfig({ footer_line_1: e.target.value })}
                     />
@@ -670,14 +670,13 @@ export default function PrinterSettingsCard() {
                         whiteSpace: 'pre',
                         ...(line.badge
                           ? {
-                              bgcolor: '#111827',
-                              color: '#FFFFFF',
-                              px: 1,
+                              color: '#111827',
                               py: 0.35,
-                              my: 0.75,
+                              my: 0.5,
                               display: 'block',
                               width: '100%',
                               textAlign: 'center',
+                              letterSpacing: '0.02em',
                             }
                           : {}),
                       }}
