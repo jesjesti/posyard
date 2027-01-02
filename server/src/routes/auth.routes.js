@@ -10,7 +10,6 @@ const router = express.Router();
 function publicUser(u) {
   return {
     id: Number(u.id),
-    name: u.name,
     username: u.username,
     business_name: u.business_name,
     phone: u.phone,
@@ -30,7 +29,7 @@ router.post(
 
     const pool = getPool();
     const [rows] = await pool.query(
-      `SELECT id, name, username, password_hash, business_name, phone, address, is_super_admin, is_active, is_deleted, created_at
+      `SELECT id, username, password_hash, business_name, phone, address, is_super_admin, is_active, is_deleted, created_at
        FROM users WHERE LOWER(username) = ? AND is_deleted = 0 LIMIT 1`,
       [username]
     );
@@ -73,7 +72,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const pool = getPool();
     const [rows] = await pool.query(
-      `SELECT id, name, username, business_name, phone
+      `SELECT id, username, business_name, phone
        FROM users
        WHERE is_super_admin = 0 AND is_deleted = 0 AND is_active = 1
        ORDER BY business_name ASC`
@@ -90,7 +89,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const pool = getPool();
     const [rows] = await pool.query(
-      `SELECT u.id, u.name, u.username, u.business_name, u.phone, u.address, u.is_super_admin, u.is_active, u.created_at,
+      `SELECT u.id, u.username, u.business_name, u.phone, u.address, u.is_super_admin, u.is_active, u.created_at,
         (SELECT COUNT(*) FROM purchase_orders po WHERE po.tenant_id = u.id AND po.is_deleted = 0) AS po_count,
         (SELECT COUNT(*) FROM sales s WHERE s.tenant_id = u.id AND s.status = 'COMPLETED' AND s.is_deleted = 0) AS sale_count
        FROM users u
@@ -115,14 +114,13 @@ router.post(
   requireAuth,
   requireSuperAdmin,
   asyncHandler(async (req, res) => {
-    const name = requireText(req.body.name, 'Full name', 150);
     const username = requireText(req.body.username, 'Username', 80).toLowerCase().replace(/\s+/g, '');
     if (!/^[a-z0-9._-]{3,80}$/.test(username)) {
       throw new HttpError(400, 'Username must be 3-80 characters (letters, numbers, dot, underscore, or dash).');
     }
     const password = requireText(req.body.password, 'Password', 100);
-    if (password.length < 6) {
-      throw new HttpError(400, 'Password must be at least 6 characters long.');
+    if (password.length < 4) {
+      throw new HttpError(400, 'Password must be at least 4 characters long.');
     }
     const businessName = requireText(req.body.business_name, 'Yard / Business name', 200);
     const phone = optionalText(req.body.phone, 40);
@@ -136,13 +134,13 @@ router.post(
 
     const passwordHash = await bcrypt.hash(password, 10);
     const [result] = await pool.query(
-      `INSERT INTO users (name, username, email, password_hash, business_name, phone, address, is_super_admin, is_active, is_deleted)
-       VALUES (?, ?, NULL, ?, ?, ?, ?, 0, 1, 0)`,
-      [name, username, passwordHash, businessName, phone, address]
+      `INSERT INTO users (username, email, password_hash, business_name, phone, address, is_super_admin, is_active, is_deleted)
+       VALUES (?, NULL, ?, ?, ?, ?, 0, 1, 0)`,
+      [username, passwordHash, businessName, phone, address]
     );
 
     const [rows] = await pool.query(
-      `SELECT id, name, username, business_name, phone, address, is_super_admin, is_active, created_at
+      `SELECT id, username, business_name, phone, address, is_super_admin, is_active, created_at
        FROM users WHERE id = ? LIMIT 1`,
       [result.insertId]
     );
@@ -162,7 +160,6 @@ router.put(
     const [existing] = await pool.query(`SELECT * FROM users WHERE id = ? AND is_deleted = 0`, [id]);
     if (!existing.length) throw new HttpError(404, 'Yard account not found.');
 
-    const name = requireText(req.body.name, 'Full name', 150);
     const businessName = requireText(req.body.business_name, 'Yard / Business name', 200);
     const phone = optionalText(req.body.phone, 40);
     const address = optionalText(req.body.address, 500);
@@ -170,21 +167,21 @@ router.put(
 
     if (req.body.password && String(req.body.password).trim().length > 0) {
       const pw = String(req.body.password).trim();
-      if (pw.length < 6) throw new HttpError(400, 'Password must be at least 6 characters long.');
+      if (pw.length < 4) throw new HttpError(400, 'Password must be at least 4 characters long.');
       const hash = await bcrypt.hash(pw, 10);
       await pool.query(
-        `UPDATE users SET name = ?, business_name = ?, phone = ?, address = ?, is_active = ?, password_hash = ? WHERE id = ?`,
-        [name, businessName, phone, address, isActive, hash, id]
+        `UPDATE users SET business_name = ?, phone = ?, address = ?, is_active = ?, password_hash = ? WHERE id = ?`,
+        [businessName, phone, address, isActive, hash, id]
       );
     } else {
       await pool.query(
-        `UPDATE users SET name = ?, business_name = ?, phone = ?, address = ?, is_active = ? WHERE id = ?`,
-        [name, businessName, phone, address, isActive, id]
+        `UPDATE users SET business_name = ?, phone = ?, address = ?, is_active = ? WHERE id = ?`,
+        [businessName, phone, address, isActive, id]
       );
     }
 
     const [rows] = await pool.query(
-      `SELECT id, name, username, business_name, phone, address, is_super_admin, is_active, created_at FROM users WHERE id = ?`,
+      `SELECT id, username, business_name, phone, address, is_super_admin, is_active, created_at FROM users WHERE id = ?`,
       [id]
     );
     res.json({ tenant: publicUser(rows[0]) });
@@ -202,8 +199,8 @@ router.post(
       throw new HttpError(400, 'Invalid user ID.');
     }
     const newPassword = requireText(req.body.password, 'New password', 100);
-    if (newPassword.length < 6) {
-      throw new HttpError(400, 'New password must be at least 6 characters long.');
+    if (newPassword.length < 4) {
+      throw new HttpError(400, 'New password must be at least 4 characters long.');
     }
 
     const pool = getPool();

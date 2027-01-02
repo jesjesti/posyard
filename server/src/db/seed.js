@@ -19,9 +19,9 @@ async function seedSuperAdmin({ logger = console } = {}) {
 
   const passwordHash = await bcrypt.hash(env.seed.password, 10);
   await pool.query(
-    `INSERT INTO users (name, username, email, password_hash, business_name, is_super_admin, is_active, is_deleted)
-     VALUES (?, ?, NULL, ?, ?, 1, 1, 0)`,
-    [env.seed.name, env.seed.username, passwordHash, env.seed.businessName]
+    `INSERT INTO users (username, email, password_hash, business_name, is_super_admin, is_active, is_deleted)
+     VALUES (?, NULL, ?, ?, 1, 1, 0)`,
+    [env.seed.username, passwordHash, env.seed.businessName]
   );
 
   logger.log(`[seed] Created initial Super Admin account with username: ${env.seed.username}`);

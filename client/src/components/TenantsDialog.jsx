@@ -33,7 +33,6 @@ import { useToast } from '../context/ToastContext';
 import ConfirmDialog from './ConfirmDialog';
 
 const emptyForm = {
-  name: '',
   business_name: '',
   username: '',
   password: '',
@@ -62,7 +61,6 @@ export default function TenantsDialog({ open, onClose }) {
   const openEdit = (t) => {
     setEditing(t);
     setForm({
-      name: t.name || '',
       business_name: t.business_name || '',
       username: t.username || '',
       password: '',
@@ -159,14 +157,6 @@ export default function TenantsDialog({ open, onClose }) {
               <Grid container spacing={2}>
                 <Grid item xs={12} sm={6}>
                   <TextField
-                    label="Owner / Manager Name *"
-                    value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    required
-                  />
-                </Grid>
-                <Grid item xs={12} sm={6}>
-                  <TextField
                     label="Yard / Business Name *"
                     value={form.business_name}
                     onChange={(e) => setForm({ ...form, business_name: e.target.value })}
@@ -189,14 +179,14 @@ export default function TenantsDialog({ open, onClose }) {
                     type="password"
                     value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    helperText={editing ? 'Leave blank to keep current password' : 'Minimum 6 characters'}
+                    helperText={editing ? 'Leave blank to keep current password' : 'Minimum 4 characters'}
                     required={!editing}
                   />
                 </Grid>
                 <Grid item xs={12} sm={6}>
                   <TextField label="Phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
                 </Grid>
-                <Grid item xs={12} sm={6}>
+                <Grid item xs={12}>
                   <TextField label="Address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
                 </Grid>
               </Grid>
@@ -219,7 +209,7 @@ export default function TenantsDialog({ open, onClose }) {
                 <TableHead>
                   <TableRow>
                     <TableCell>Yard / Office</TableCell>
-                    <TableCell>Name & Username</TableCell>
+                    <TableCell>Username</TableCell>
                     <TableCell align="center">Purchases</TableCell>
                     <TableCell align="center">Sales</TableCell>
                     <TableCell align="right">Actions</TableCell>
@@ -237,8 +227,7 @@ export default function TenantsDialog({ open, onClose }) {
                         </Stack>
                       </TableCell>
                       <TableCell>
-                        <Typography variant="body2">{t.name}</Typography>
-                        <Typography variant="caption" color="text.secondary">
+                        <Typography variant="body2" color="text.secondary">
                           @{t.username}
                         </Typography>
                       </TableCell>
@@ -310,7 +299,7 @@ export default function TenantsDialog({ open, onClose }) {
           <DialogTitle sx={{ fontWeight: 700 }}>Reset Password</DialogTitle>
           <DialogContent dividers>
             <Alert severity="info" sx={{ mb: 2 }}>
-              Resetting password for <strong>{resetModal.user?.name}</strong> (@{resetModal.user?.username})
+              Resetting password for <strong>{resetModal.user?.business_name}</strong> (@{resetModal.user?.username})
             </Alert>
             <Stack spacing={2}>
               <TextField
@@ -318,7 +307,7 @@ export default function TenantsDialog({ open, onClose }) {
                 type="password"
                 value={resetForm.password}
                 onChange={(e) => setResetForm({ ...resetForm, password: e.target.value })}
-                helperText="Minimum 6 characters"
+                helperText="Minimum 4 characters"
                 autoFocus
                 required
               />

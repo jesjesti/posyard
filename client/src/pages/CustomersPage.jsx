@@ -257,15 +257,7 @@ export default function CustomersPage() {
 
   return (
     <Box>
-      <PageHeader
-        title="Customers"
-        subtitle="Common customer directory across all yards. Track Walk-in buyers, Registered companies, Drivers, and credit settlements."
-        actionLabel="Add Customer"
-        actionIcon={<AddRoundedIcon />}
-        onAction={openAdd}
-      />
-
-      <Grid container spacing={2} sx={{ mb: 2.5 }}>
+      <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid item xs={12} sm={6}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
@@ -300,6 +292,17 @@ export default function CustomersPage() {
           }}
           onPrint={() => setPrintOpen(true)}
           countLabel={`${customers.length} customer(s)`}
+          actions={
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<AddRoundedIcon />}
+              onClick={openAdd}
+              sx={{ height: 38, whiteSpace: 'nowrap', borderRadius: '10px' }}
+            >
+              Add Customer
+            </Button>
+          }
           filters={
             <>
               <DateRangeFields

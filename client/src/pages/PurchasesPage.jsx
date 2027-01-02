@@ -202,15 +202,7 @@ export default function PurchasesPage() {
 
   return (
     <Box>
-      <PageHeader
-        title="Purchase Orders"
-        subtitle="Record wholesale material purchases from vendors with transport vehicle details. Payments are tracked in Vendors."
-        actionLabel="New Purchase Order"
-        actionIcon={<AddRoundedIcon />}
-        onAction={openCreate}
-      />
-
-      <Grid container spacing={2} sx={{ mb: 2.5 }}>
+      <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid item xs={12} sm={6}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
@@ -245,6 +237,17 @@ export default function PurchasesPage() {
           }}
           onPrint={() => setPrintOpen(true)}
           countLabel={`${purchases.length} order(s)`}
+          actions={
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<AddRoundedIcon />}
+              onClick={openCreate}
+              sx={{ height: 38, whiteSpace: 'nowrap', borderRadius: '10px' }}
+            >
+              New Purchase Order
+            </Button>
+          }
           filters={
             <>
               <DateRangeFields

@@ -67,20 +67,33 @@ function streamTabularReportPdf(res, {
     minute: '2-digit',
   });
 
+  const rawTenantName = String(businessName || '').trim();
+  const globalName = String(res.locals?.globalBusinessName || '').trim();
+  const primaryBusinessName = globalName || rawTenantName || 'PosYard';
+  const showTenantLine = Boolean(
+    globalName && rawTenantName && globalName.toLowerCase() !== rawTenantName.toLowerCase()
+  );
+  const displayFooterName = showTenantLine ? `${globalName} - ${rawTenantName}` : primaryBusinessName;
+
   const drawHeader = (isFirstPage = false) => {
     if (isFirstPage) {
-      doc.rect(margin, margin, contentWidth, 56).fill('#1E3A5F');
+      const headerHeight = showTenantLine ? 62 : 56;
+      doc.rect(margin, margin, contentWidth, headerHeight).fill('#1E3A5F');
       doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(15)
-        .text(title, margin + 14, margin + 12, { width: contentWidth - 220 });
+        .text(title, margin + 14, margin + 12, { width: contentWidth - 260 });
       doc.fillColor('#DCE6F2').font('Helvetica').fontSize(9)
-        .text(subtitle || businessName, margin + 14, margin + 33, { width: contentWidth - 220 });
+        .text(subtitle || displayFooterName, margin + 14, margin + 33, { width: contentWidth - 260 });
 
-      doc.fillColor('#FBBF24').font('Helvetica-Bold').fontSize(10)
-        .text(businessName, margin + contentWidth - 210, margin + 13, { width: 196, align: 'right' });
-      doc.fillColor('#DCE6F2').font('Helvetica').fontSize(8)
-        .text(`Generated: ${generatedAt}`, margin + contentWidth - 210, margin + 31, { width: 196, align: 'right' });
+      doc.fillColor('#FBBF24').font('Helvetica-Bold').fontSize(11)
+        .text(primaryBusinessName, margin + contentWidth - 250, margin + 10, { width: 236, align: 'right' });
+      if (showTenantLine) {
+        doc.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(8.5)
+          .text(rawTenantName, margin + contentWidth - 250, margin + 26, { width: 236, align: 'right' });
+      }
+      doc.fillColor('#DCE6F2').font('Helvetica').fontSize(7.5)
+        .text(`Generated: ${generatedAt}`, margin + contentWidth - 250, margin + (showTenantLine ? 41 : 31), { width: 236, align: 'right' });
 
-      let y = margin + 66;
+      let y = margin + headerHeight + 10;
       if (filterSummary.length > 0) {
         doc.roundedRect(margin, y, contentWidth, 22, 4).fill('#F1F5F9');
         doc.fillColor('#334155').font('Helvetica').fontSize(8)
@@ -184,7 +197,7 @@ function streamTabularReportPdf(res, {
     doc.switchToPage(i);
     doc.fillColor('#64748B').font('Helvetica').fontSize(7.5)
       .text(
-        `PosYard Report  •  Total Records: ${rows.length}`,
+        `${displayFooterName} Report  •  Total Records: ${rows.length}`,
         margin,
         doc.page.height - 26,
         { width: contentWidth / 2, align: 'left' }

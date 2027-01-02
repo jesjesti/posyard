@@ -35,8 +35,16 @@ import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded';
 import PictureAsPdfRoundedIcon from '@mui/icons-material/PictureAsPdfRounded';
 import CancelRoundedIcon from '@mui/icons-material/CancelRounded';
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded';
+import PersonAddAlt1RoundedIcon from '@mui/icons-material/PersonAddAlt1Rounded';
+import PrintRoundedIcon from '@mui/icons-material/PrintRounded';
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
+import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
+import { useNavigate } from 'react-router-dom';
 import api, { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useCashCheck } from '../context/CashCheckContext';
+import { usePrinter } from '../context/PrinterContext';
 import { useToast } from '../context/ToastContext';
 import {
   CUSTOMER_TYPE_LABELS,
@@ -57,8 +65,25 @@ import StatusChip from '../components/StatusChip';
 const emptyItem = () => ({ product_id: '', quantity: '1', unit_price: '' });
 
 export default function SalesPage() {
+  const navigate = useNavigate();
   const { user, tenantParams, selectedTenantId, showTenantColumn, isSuperAdmin, yards } = useAuth();
-  const { showSuccess, showError } = useToast();
+  const { cashCheckPending, openCashDialog } = useCashCheck();
+  const {
+    settings: printerSettings,
+    settingsLoaded: printerSettingsLoaded,
+    agentBaseUrl,
+    agentStatus,
+    checkHealth: checkAgentHealth,
+    printGatePass,
+    openAgentGuide,
+  } = usePrinter();
+  const { showSuccess, showError, showToast } = useToast();
+
+  const [printOnSave, setPrintOnSave] = useState(true);
+  const [reprintingId, setReprintingId] = useState(null);
+
+  const operatorCopyLabel = printerSettings?.print_config?.copy_1_label || 'OPERATOR COPY (LOADING)';
+  const customerCopyLabel = printerSettings?.print_config?.copy_2_label || 'CUSTOMER COPY (REFERENCE)';
 
   const [sales, setSales] = useState([]);
   const [products, setProducts] = useState([]);
@@ -91,13 +116,66 @@ export default function SalesPage() {
     payment_mode: 'CASH',
     paid_amount: '',
     comments: '',
+    show_notes_on_invoice: false,
     items: [emptyItem()],
   });
+
+  const isBackdatedSale = Boolean(form.sale_date && form.sale_date < todayInput());
 
   const [viewModal, setViewModal] = useState({ open: false, data: null, loading: false });
   const [cancelConfirm, setCancelConfirm] = useState({ open: false, sale: null, loading: false });
   const [deleteConfirm, setDeleteConfirm] = useState({ open: false, sale: null, loading: false });
   const [printOpen, setPrintOpen] = useState(false);
+
+  const [quickCustOpen, setQuickCustOpen] = useState(false);
+  const [quickCustSaving, setQuickCustSaving] = useState(false);
+  const [quickCustForm, setQuickCustForm] = useState({
+    name: '',
+    customer_type: 'REGISTERED',
+    phone: '',
+    company_name: '',
+    vehicle_number: '',
+    address: '',
+  });
+
+  const openQuickRegisterCustomer = () => {
+    setQuickCustForm({
+      name: form.customer_id ? '' : form.customer_name || '',
+      customer_type: form.customer_id ? 'REGISTERED' : form.customer_type || 'REGISTERED',
+      phone: form.customer_id ? '' : form.customer_phone || '',
+      company_name: '',
+      vehicle_number: form.vehicle_number || '',
+      address: '',
+    });
+    setQuickCustOpen(true);
+  };
+
+  const handleQuickRegisterCustomer = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setQuickCustSaving(true);
+    try {
+      const { data } = await api.post('/customers', quickCustForm);
+      const created = data.customer;
+      setCustomers((prev) =>
+        [...prev, created].sort((a, b) => String(a.name).localeCompare(String(b.name)))
+      );
+      setForm((prev) => ({
+        ...prev,
+        customer_id: String(created.id),
+        customer_name: created.name,
+        customer_type: created.customer_type,
+        customer_phone: created.phone || '',
+        vehicle_number: prev.vehicle_number || created.vehicle_number || '',
+      }));
+      showSuccess(`Customer "${created.name}" registered and selected.`);
+      setQuickCustOpen(false);
+    } catch (err) {
+      showError(getErrorMessage(err));
+    } finally {
+      setQuickCustSaving(false);
+    }
+  };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -132,6 +210,33 @@ export default function SalesPage() {
     return () => clearTimeout(timer);
   }, [loadAll]);
 
+  // Check whether the local thermal print agent is running when entering Sales
+  useEffect(() => {
+    if (printerSettingsLoaded && printerSettings?.require_agent_for_sales) {
+      checkAgentHealth();
+    }
+  }, [printerSettingsLoaded, printerSettings?.agent_host, printerSettings?.agent_port, printerSettings?.require_agent_for_sales]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handlePrintSaleGatePass = async (saleObj, opts = {}) => {
+    const targetId = saleObj?.id;
+    if (!targetId && !saleObj?.items) return;
+    setReprintingId(targetId || 'new');
+    try {
+      let fullSale = saleObj;
+      if (!Array.isArray(saleObj?.items) || saleObj.items.length === 0) {
+        const { data } = await api.get(`/sales/${targetId}`);
+        fullSale = data.sale;
+      }
+      await printGatePass(fullSale, opts);
+      const label = opts.copyLabel || 'Gate pass';
+      showSuccess(`${label} sent to ${printerSettings.printer_name}.`);
+    } catch (err) {
+      showToast(`Gate pass not printed: ${err.message || 'Check print agent.'}`, 'warning');
+    } finally {
+      setReprintingId(null);
+    }
+  };
+
   const openCreate = () => {
     setForm({
       tenant_id: isSuperAdmin ? (selectedTenantId !== 'all' ? selectedTenantId : yards[0] ? String(yards[0].id) : '') : String(user?.id || ''),
@@ -152,8 +257,13 @@ export default function SalesPage() {
       payment_mode: 'CASH',
       paid_amount: '',
       comments: '',
+      show_notes_on_invoice: false,
       items: [emptyItem()],
     });
+    setPrintOnSave(Boolean(printerSettings?.auto_print_on_sale));
+    if (printerSettings?.require_agent_for_sales) {
+      checkAgentHealth();
+    }
     setCreateOpen(true);
   };
 
@@ -249,10 +359,32 @@ export default function SalesPage() {
         paid_amount: form.sale_payment_type === 'CREDIT' ? 0 : form.sale_payment_type === 'PARTIAL' ? form.paid_amount : finalAmount,
       };
       const { data } = await api.post('/sales', payload);
-      showSuccess(`Sale ${data.sale.invoice_number} saved!`);
+      const savedSale = data.sale;
+      showSuccess(`Sale ${savedSale.invoice_number} saved!`);
       setCreateOpen(false);
       loadAll();
-      openDetails(data.sale);
+      openDetails(savedSale);
+
+      if (printOnSave) {
+        if (!printerSettings?.printer_name) {
+          showToast(
+            'Sale saved! No thermal printer selected — configure one in Settings to print gate passes.',
+            'warning'
+          );
+        } else {
+          try {
+            await printGatePass(savedSale, { copyLabel: operatorCopyLabel });
+            showSuccess(
+              `Operator Copy printed on ${printerSettings.printer_name}! Print Customer Copy from the invoice if needed.`
+            );
+          } catch (printErr) {
+            showToast(
+              `Sale saved, but Operator Copy failed to print: ${printErr.message || 'Agent unreachable'}. You can reprint from the invoice.`,
+              'warning'
+            );
+          }
+        }
+      }
     } catch (err) {
       showError(getErrorMessage(err));
     } finally {
@@ -303,15 +435,49 @@ export default function SalesPage() {
 
   return (
     <Box>
-      <PageHeader
-        title="Sales & Billing"
-        subtitle="Create retail bills with yard-based stock checks, linked transport vehicle cost, credit tracking, and printable PDF invoices."
-        actionLabel="New Sale Bill"
-        actionIcon={<AddRoundedIcon />}
-        onAction={openCreate}
-      />
+      {printerSettings?.require_agent_for_sales && agentStatus === 'offline' && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2 }}
+          action={
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+              <Button
+                color="inherit"
+                size="small"
+                variant="outlined"
+                startIcon={<RefreshRoundedIcon />}
+                onClick={() => checkAgentHealth()}
+                sx={{ whiteSpace: 'nowrap' }}
+              >
+                Retry
+              </Button>
+              <Button
+                color="inherit"
+                size="small"
+                variant="outlined"
+                onClick={openAgentGuide}
+                sx={{ whiteSpace: 'nowrap' }}
+              >
+                Setup Guide
+              </Button>
+              <Button
+                color="inherit"
+                size="small"
+                variant="outlined"
+                startIcon={<SettingsRoundedIcon />}
+                onClick={() => navigate('/settings')}
+                sx={{ whiteSpace: 'nowrap' }}
+              >
+                Settings
+              </Button>
+            </Stack>
+          }
+        >
+          <strong>Thermal Print Agent is offline</strong> (<code>{agentBaseUrl}</code>). You can still record sales, or start the agent to auto-print gate passes.
+        </Alert>
+      )}
 
-      <Grid container spacing={2} sx={{ mb: 2.5 }}>
+      <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid item xs={12} sm={6}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
@@ -346,6 +512,17 @@ export default function SalesPage() {
           }}
           onPrint={() => setPrintOpen(true)}
           countLabel={`${sales.length} bill(s)`}
+          actions={
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<AddRoundedIcon />}
+              onClick={openCreate}
+              sx={{ height: 38, whiteSpace: 'nowrap', borderRadius: '10px' }}
+            >
+              New Sale Bill
+            </Button>
+          }
           filters={
             <>
               <DateRangeFields
@@ -484,6 +661,21 @@ export default function SalesPage() {
         <Box component="form" onSubmit={handleSubmit}>
           <DialogTitle sx={{ fontWeight: 700 }}>New Sale Bill</DialogTitle>
           <DialogContent dividers>
+            {!isSuperAdmin && cashCheckPending && (
+              <Alert
+                severity="warning"
+                variant="filled"
+                sx={{ mb: 2.5 }}
+                action={
+                  <Button color="inherit" size="small" variant="outlined" onClick={() => openCashDialog(0)} sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+                    Mark Petty Cash Now
+                  </Button>
+                }
+              >
+                <strong>Today’s Petty Cash is not marked yet!</strong> Please mark your cash in drawer before completing sales today.
+              </Alert>
+            )}
+
             {isSuperAdmin && yards.length === 0 ? (
               <Alert severity="warning">
                 Head Office cannot make sales directly. Please create a Yard account first under <strong>Manage Yards</strong>.
@@ -519,20 +711,41 @@ export default function SalesPage() {
                       </Grid>
                     )}
                     <Grid item xs={12} sm={isSuperAdmin ? 4 : 6}>
-                      <TextField
-                        select
-                        label="Saved Customer (Optional)"
-                        value={form.customer_id}
-                        onChange={(e) => handleCustomerPick(e.target.value)}
-                        helperText="Required for Full Credit / Partial bills"
-                      >
-                        <MenuItem value="">— Walk-in Customer (One-time) —</MenuItem>
-                        {customers.map((c) => (
-                          <MenuItem key={c.id} value={String(c.id)}>
-                            {c.name} ({CUSTOMER_TYPE_LABELS[c.customer_type]})
-                          </MenuItem>
-                        ))}
-                      </TextField>
+                      <Stack direction="row" spacing={1} alignItems="flex-start">
+                        <TextField
+                          select
+                          label="Saved Customer (Optional)"
+                          value={form.customer_id}
+                          onChange={(e) => handleCustomerPick(e.target.value)}
+                          helperText="Required for Full Credit / Partial bills"
+                          sx={{ flex: 1 }}
+                        >
+                          <MenuItem value="">— Walk-in Customer (One-time) —</MenuItem>
+                          {customers.map((c) => (
+                            <MenuItem key={c.id} value={String(c.id)}>
+                              {c.name} ({CUSTOMER_TYPE_LABELS[c.customer_type]})
+                            </MenuItem>
+                          ))}
+                        </TextField>
+                        <Tooltip title="Register New Customer">
+                          <IconButton
+                            color="primary"
+                            onClick={openQuickRegisterCustomer}
+                            aria-label="Register new customer"
+                            sx={{
+                              width: 40,
+                              height: 40,
+                              flexShrink: 0,
+                              border: 1,
+                              borderColor: 'primary.main',
+                              borderRadius: '10px',
+                              bgcolor: 'background.paper',
+                            }}
+                          >
+                            <PersonAddAlt1RoundedIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </Stack>
                     </Grid>
                     <Grid item xs={12} sm={isSuperAdmin ? 4 : 6}>
                       <TextField
@@ -685,7 +898,7 @@ export default function SalesPage() {
 
                   {/* Transport Vehicle Section */}
                   <Typography variant="subtitle2" color="text.secondary" fontWeight={700} sx={{ mb: 1.5 }}>
-                    3. TRANSPORT VEHICLE & FREIGHT (OPTIONAL)
+                    3. TRANSPORT VEHICLE & CHARGES (OPTIONAL)
                   </Typography>
                   <Paper variant="outlined" sx={{ p: 2, bgcolor: 'background.toolbar', mb: 2 }}>
                     <Grid container spacing={2}>
@@ -720,7 +933,7 @@ export default function SalesPage() {
                           <Grid item xs={6} sm={3.5}>
                             <TextField
                               select
-                              label="Freight Settlement"
+                              label="Payment Status"
                               value={form.transport_payment_status}
                               onChange={(e) => setForm({ ...form, transport_payment_status: e.target.value })}
                               sx={{ bgcolor: 'background.paper' }}
@@ -733,7 +946,7 @@ export default function SalesPage() {
                           {form.transport_payment_status === 'PARTIAL' && (
                             <Grid item xs={12} sm={4}>
                               <TextField
-                                label="Freight Paid Now (₹)"
+                                label="Transport Paid Now (₹)"
                                 type="number"
                                 inputProps={{ step: '0.01', min: '0' }}
                                 value={form.transport_paid_amount}
@@ -757,13 +970,45 @@ export default function SalesPage() {
                     </Grid>
                   </Paper>
 
-                  <TextField
-                    label="Notes / Remarks (Shown on Invoice)"
-                    multiline
-                    rows={2}
-                    value={form.comments}
-                    onChange={(e) => setForm({ ...form, comments: e.target.value })}
-                  />
+                  <Paper variant="outlined" sx={{ p: 2, bgcolor: 'background.toolbar' }}>
+                    <TextField
+                      label={
+                        form.show_notes_on_invoice
+                          ? 'Notes / Remarks (Visible to Customer)'
+                          : 'Notes / Remarks (Internal Only — Hidden)'
+                      }
+                      multiline
+                      rows={2}
+                      value={form.comments}
+                      onChange={(e) => setForm({ ...form, comments: e.target.value })}
+                      sx={{ bgcolor: 'background.paper' }}
+                    />
+                    <FormControlLabel
+                      sx={{ mt: 1 }}
+                      control={
+                        <Switch
+                          size="small"
+                          checked={Boolean(form.show_notes_on_invoice)}
+                          onChange={(e) => setForm({ ...form, show_notes_on_invoice: e.target.checked })}
+                          color="warning"
+                        />
+                      }
+                      label={
+                        <Typography variant="body2" fontWeight={600}>
+                          Show notes on customer invoice &amp; receipts
+                        </Typography>
+                      }
+                    />
+                    {form.show_notes_on_invoice ? (
+                      <Alert severity="warning" sx={{ mt: 0.75, py: 0.25 }}>
+                        <strong>Heads up:</strong> This note will be exposed to the customer on the printed receipt and PDF invoice.
+                      </Alert>
+                    ) : (
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', pl: 0.5 }}>
+                        Confidential by default — hidden from PDF invoices and thermal receipts.
+                      </Typography>
+                    )}
+                  </Paper>
                 </Grid>
 
                 {/* Right column: Sale Payment Type, Discount, GST Info Toggle, Summary */}
@@ -902,6 +1147,53 @@ export default function SalesPage() {
                         </Stack>
                       </Paper>
 
+                      <Paper
+                        variant="outlined"
+                        sx={{
+                          px: 1.5,
+                          py: 1,
+                          bgcolor: printOnSave ? 'background.paper' : 'action.hover',
+                          borderColor: printOnSave && agentStatus === 'offline' ? 'warning.main' : 'divider',
+                        }}
+                      >
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              checked={printOnSave}
+                              onChange={(e) => setPrintOnSave(e.target.checked)}
+                              color="primary"
+                            />
+                          }
+                          label={
+                            <Box>
+                              <Typography variant="body2" fontWeight={700}>
+                                Print Operator Copy (Gate Pass)
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                {printOnSave
+                                  ? 'Mandatory on live sales — Customer Copy can be printed manually after'
+                                  : 'Skipped (e.g., previous-day or office-only entry)'}
+                              </Typography>
+                            </Box>
+                          }
+                        />
+                        {isBackdatedSale && printOnSave && (
+                          <Alert severity="info" sx={{ mt: 1, py: 0, fontSize: '0.75rem' }}>
+                            Previous-day sale date selected — uncheck if no gate pass is needed.
+                          </Alert>
+                        )}
+                        {printOnSave && agentStatus === 'offline' && (
+                          <Alert severity="warning" sx={{ mt: 1, py: 0, fontSize: '0.75rem' }}>
+                            Print agent is offline. Sale will still save; you can reprint later.
+                          </Alert>
+                        )}
+                        {printOnSave && !printerSettings?.printer_name && (
+                          <Alert severity="warning" sx={{ mt: 1, py: 0, fontSize: '0.75rem' }}>
+                            No printer selected yet. Configure one in Settings → Thermal Printer.
+                          </Alert>
+                        )}
+                      </Paper>
+
                       {balanceAmount > 0 && !form.customer_id && (
                         <Alert severity="warning">
                           Select a saved Customer above to save a Credit or Partial bill.
@@ -936,7 +1228,7 @@ export default function SalesPage() {
 
       {/* View Invoice Popup */}
       <Dialog open={viewModal.open} onClose={() => setViewModal({ open: false, data: null, loading: false })} maxWidth="md" fullWidth>
-        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>
           <Box>
             <Typography variant="h6">Invoice {viewModal.data?.invoice_number || ''}</Typography>
             <Typography variant="body2" color="text.secondary">
@@ -944,11 +1236,16 @@ export default function SalesPage() {
               {viewModal.data?.is_gst_applied ? ' • GST Bill Requested (Info Only)' : ''}
             </Typography>
           </Box>
-          {viewModal.data && (
-            <Button variant="contained" color="secondary" startIcon={<PictureAsPdfRoundedIcon />} onClick={() => openPdf(viewModal.data.id)}>
-              Print / Open PDF
-            </Button>
-          )}
+          <Button
+            size="small"
+            variant="outlined"
+            color="inherit"
+            startIcon={<CloseRoundedIcon fontSize="small" />}
+            onClick={() => setViewModal({ open: false, data: null, loading: false })}
+            sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+          >
+            Close
+          </Button>
         </DialogTitle>
         <DialogContent dividers>
           {viewModal.loading || !viewModal.data ? (
@@ -974,7 +1271,7 @@ export default function SalesPage() {
                     </Typography>
                     {Number(viewModal.data.transport_cost) > 0 && (
                       <Typography variant="body2">
-                        <strong>Freight Cost:</strong> {formatCurrency(viewModal.data.transport_cost)} ({viewModal.data.transport_payment_status})
+                        <strong>Transport Cost:</strong> {formatCurrency(viewModal.data.transport_cost)} ({viewModal.data.transport_payment_status})
                       </Typography>
                     )}
                     <Box sx={{ mt: 0.5 }}>
@@ -1004,6 +1301,24 @@ export default function SalesPage() {
                   ))}
                 </TableBody>
               </Table>
+
+              {viewModal.data.comments && (
+                <Paper variant="outlined" sx={{ p: 1.75, bgcolor: 'background.toolbar' }}>
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                      NOTES / REMARKS
+                    </Typography>
+                    <Chip
+                      size="small"
+                      color={viewModal.data.show_notes_on_invoice ? 'warning' : 'default'}
+                      variant="outlined"
+                      label={viewModal.data.show_notes_on_invoice ? 'Shown to Customer' : 'Internal Only (Hidden)'}
+                      sx={{ height: 20, fontSize: '0.68rem' }}
+                    />
+                  </Stack>
+                  <Typography variant="body2">{viewModal.data.comments}</Typography>
+                </Paper>
+              )}
 
               <Paper variant="outlined" sx={{ p: 2, alignSelf: 'flex-end', minWidth: 260 }}>
                 <Stack spacing={0.5}>
@@ -1043,14 +1358,31 @@ export default function SalesPage() {
             </Stack>
           )}
         </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2 }}>
-          <Button onClick={() => setViewModal({ open: false, data: null, loading: false })} variant="outlined" color="inherit">
-            Close
-          </Button>
+        <DialogActions sx={{ px: 3, py: 2, justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1 }}>
           {viewModal.data && (
-            <Button variant="contained" color="secondary" startIcon={<PictureAsPdfRoundedIcon />} onClick={() => openPdf(viewModal.data.id)}>
-              Open PDF Invoice
-            </Button>
+            <Stack direction="row" spacing={1} flexWrap="wrap" justifyContent="flex-end">
+              <Button
+                variant="outlined"
+                color="primary"
+                startIcon={<PrintRoundedIcon />}
+                disabled={reprintingId === viewModal.data.id}
+                onClick={() => handlePrintSaleGatePass(viewModal.data, { copyLabel: operatorCopyLabel })}
+              >
+                Reprint Operator Copy
+              </Button>
+              <Button
+                variant="outlined"
+                color="primary"
+                startIcon={<PrintRoundedIcon />}
+                disabled={reprintingId === viewModal.data.id}
+                onClick={() => handlePrintSaleGatePass(viewModal.data, { copyLabel: customerCopyLabel })}
+              >
+                {reprintingId === viewModal.data.id ? 'Printing...' : 'Print Customer Copy'}
+              </Button>
+              <Button variant="contained" color="secondary" startIcon={<PictureAsPdfRoundedIcon />} onClick={() => openPdf(viewModal.data.id)}>
+                Download PDF Invoice
+              </Button>
+            </Stack>
           )}
         </DialogActions>
       </Dialog>
@@ -1075,6 +1407,69 @@ export default function SalesPage() {
         onClose={() => setDeleteConfirm({ open: false, sale: null, loading: false })}
         onConfirm={handleDelete}
       />
+
+      {/* Quick Register Customer Dialog (inline from Sales screen) */}
+      <Dialog open={quickCustOpen} onClose={() => setQuickCustOpen(false)} maxWidth="xs" fullWidth>
+        <Box component="form" onSubmit={handleQuickRegisterCustomer}>
+          <DialogTitle sx={{ fontWeight: 700 }}>Register New Customer</DialogTitle>
+          <DialogContent dividers>
+            <Stack spacing={2} sx={{ pt: 0.5 }}>
+              <TextField
+                label="Customer Name *"
+                placeholder="e.g., ABC Constructions, Rajan"
+                value={quickCustForm.name}
+                onChange={(e) => setQuickCustForm({ ...quickCustForm, name: e.target.value })}
+                autoFocus
+                required
+              />
+              <TextField
+                select
+                label="Customer Type"
+                value={quickCustForm.customer_type}
+                onChange={(e) => setQuickCustForm({ ...quickCustForm, customer_type: e.target.value })}
+              >
+                {Object.entries(CUSTOMER_TYPE_LABELS).map(([k, v]) => (
+                  <MenuItem key={k} value={k}>
+                    {v}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField
+                label="Phone Number"
+                value={quickCustForm.phone}
+                onChange={(e) => setQuickCustForm({ ...quickCustForm, phone: e.target.value })}
+              />
+              {quickCustForm.customer_type === 'REGISTERED' && (
+                <TextField
+                  label="Company Name"
+                  value={quickCustForm.company_name}
+                  onChange={(e) => setQuickCustForm({ ...quickCustForm, company_name: e.target.value })}
+                />
+              )}
+              <TextField
+                label="Vehicle Number (optional)"
+                value={quickCustForm.vehicle_number}
+                onChange={(e) => setQuickCustForm({ ...quickCustForm, vehicle_number: e.target.value })}
+              />
+              <TextField
+                label="Address (optional)"
+                multiline
+                rows={2}
+                value={quickCustForm.address}
+                onChange={(e) => setQuickCustForm({ ...quickCustForm, address: e.target.value })}
+              />
+            </Stack>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, py: 2 }}>
+            <Button onClick={() => setQuickCustOpen(false)} color="inherit" variant="outlined" disabled={quickCustSaving}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="contained" startIcon={<PersonAddAlt1RoundedIcon />} disabled={quickCustSaving}>
+              {quickCustSaving ? 'Saving...' : 'Save & Select'}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
 
       <PrintReportDialog
         open={printOpen}

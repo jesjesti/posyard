@@ -25,6 +25,7 @@ import PaymentsRoundedIcon from '@mui/icons-material/PaymentsRounded';
 import LocalShippingRoundedIcon from '@mui/icons-material/LocalShippingRounded';
 import PeopleAltRoundedIcon from '@mui/icons-material/PeopleAltRounded';
 import DirectionsCarFilledRoundedIcon from '@mui/icons-material/DirectionsCarFilledRounded';
+import BadgeRoundedIcon from '@mui/icons-material/BadgeRounded';
 import AccountBalanceWalletRoundedIcon from '@mui/icons-material/AccountBalanceWalletRounded';
 import PictureAsPdfRoundedIcon from '@mui/icons-material/PictureAsPdfRounded';
 import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded';
@@ -77,7 +78,7 @@ const REPORT_CATALOG = [
     id: 'sales',
     group: 'Sales & Profit',
     title: 'Sales & Billing',
-    description: 'All retail invoices with items, GST bill flag, paid, credit balance, and freight cost.',
+    description: 'All retail invoices with items, GST bill flag, paid, credit balance, and transport cost.',
     endpoint: '/api/reports/sales/pdf',
     icon: <PointOfSaleRoundedIcon fontSize="small" />,
     showDate: true,
@@ -165,7 +166,7 @@ const REPORT_CATALOG = [
     id: 'vehicles',
     group: 'Accounts & Parties',
     title: 'Transport Vehicles',
-    description: 'Linked vehicles and drivers with total trips, freight earned, payouts, and balance due.',
+    description: 'Linked vehicles and drivers with total trips, transport earned, payouts, and balance due.',
     endpoint: '/api/reports/vehicles/pdf',
     icon: <DirectionsCarFilledRoundedIcon fontSize="small" />,
     showDate: false,
@@ -173,15 +174,70 @@ const REPORT_CATALOG = [
     filters: ['vehicleId', 'balance'],
   },
   {
+    id: 'daybook',
+    group: 'Accounts & Parties',
+    title: 'Integrated Day Book (Audit)',
+    description: 'Complete Tally-style Pay-In / Pay-Out trail across Sales, Purchases, Settlements, Payouts, Petty Cash & Contra.',
+    endpoint: '/api/reports/daybook/pdf',
+    icon: <AccountBalanceWalletRoundedIcon fontSize="small" />,
+    showDate: true,
+    showSearch: true,
+    filters: ['paymentMode'],
+  },
+  {
+    id: 'journal',
+    group: 'Accounts & Parties',
+    title: 'Journal Register (Dr / Cr)',
+    description: 'Double-entry journal lines for every transaction with trial balance verification.',
+    endpoint: '/api/reports/journal/pdf',
+    icon: <AccountBalanceWalletRoundedIcon fontSize="small" />,
+    showDate: true,
+    showSearch: false,
+    filters: [],
+  },
+  {
+    id: 'pnl',
+    group: 'Sales & Profit',
+    title: 'Profit & Loss Statement',
+    description: 'Formal P&L audit summary: Revenue, COGS, Gross Profit, Transport, Operating Expenses, Write-offs & Net Profit.',
+    endpoint: '/api/reports/pnl/pdf',
+    icon: <TrendingUpRoundedIcon fontSize="small" />,
+    showDate: true,
+    showSearch: false,
+    filters: [],
+  },
+  {
     id: 'accounting',
     group: 'Accounts & Parties',
-    title: 'Accounting / Daybook',
+    title: 'Manual Daybook Vouchers',
     description: 'Daily debit and credit entries (food, donations, fuel, wages, other custom categories).',
     endpoint: '/api/reports/accounting/pdf',
     icon: <AccountBalanceWalletRoundedIcon fontSize="small" />,
     showDate: true,
     showSearch: true,
     filters: ['entryType', 'accountingCategory', 'paymentMode', 'partyName'],
+  },
+  {
+    id: 'staff_wages',
+    group: 'Accounts & Parties',
+    title: 'Staff Wages & Balances',
+    description: 'Staff list across Head Office & yards with wage schemes, earned wages, payouts (HO + Yard), and pending/extra balance.',
+    endpoint: '/api/reports/staff/pdf',
+    icon: <BadgeRoundedIcon fontSize="small" />,
+    showDate: true,
+    showSearch: true,
+    filters: [],
+  },
+  {
+    id: 'staff_attendance',
+    group: 'Accounts & Parties',
+    title: 'Staff Attendance Summary',
+    description: 'Date-range attendance totals (Present, Half Day, Paid Leave, Absent) and total earned wages per staff.',
+    endpoint: '/api/reports/staff/attendance/pdf',
+    icon: <BadgeRoundedIcon fontSize="small" />,
+    showDate: true,
+    showSearch: false,
+    filters: [],
   },
 ];
 
@@ -463,7 +519,7 @@ export default function ReportsPage() {
                       <MenuItem value="ALL">All Payments & Settlements</MenuItem>
                       <MenuItem value="VENDOR">Vendor Payouts Only</MenuItem>
                       <MenuItem value="CUSTOMER">Customer Settlements Only</MenuItem>
-                      <MenuItem value="VEHICLE">Vehicle Freight Payouts Only</MenuItem>
+                      <MenuItem value="VEHICLE">Vehicle Transport Payouts Only</MenuItem>
                     </TextField>
                   </Grid>
                 )}

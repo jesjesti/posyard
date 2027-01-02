@@ -194,7 +194,7 @@ export default function DashboardPage() {
   return (
     <Box>
       <PageHeader
-        title={`Hello, ${user?.name || 'User'}`}
+        title={`Hello, ${user?.business_name || 'Yard'}`}
         subtitle={
           showAllYardsCharts
             ? `${isToday ? "Today's" : formatDate(selectedDate)} overview across all yards.`

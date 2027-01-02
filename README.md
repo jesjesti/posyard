@@ -106,3 +106,35 @@ CREATE TABLE IF NOT EXISTS gatepasses (
 ```
 
 Never edit already-executed changesets; the migrator verifies MD5 checksums on startup.
+
+---
+
+## End-User Quick Manual (English & മലയാളം)
+
+> Inside the app, click **`Help`** in the top bar anytime for the full searchable, interactive manual in **English**, **മലയാളം**, or **Both**.
+
+### Daily Yard Workflow (English)
+1. **Morning**: Open **Cash Drawer** in the top bar and confirm your opening cash in hand (pre-filled from yesterday's closing cash).
+2. **Stock In (Purchase Orders)**: Record incoming supplier loads with vehicle/driver info — yard stock increases automatically.
+3. **Billing (Sales)**: Select Yard (for Head Office), Customer, Products (live yard stock shown), optional Transport Vehicle & Cost, Discount, info-only GST bill flag, and **Paid Now / Partial / Full Credit**. Print the PDF invoice in one click.
+4. **Payments & Settlements**:
+   - **Vendors**: Click **Pay** (supports **Write-off / Discount**).
+   - **Customers**: Click **Settle** for credit collections.
+   - **Transport Vehicles**: Click **Pay** for full or partial vehicle charges.
+5. **Accounting & Expenses**: Track Food, Diesel, Wages, Donations, `Other` custom expenses, Cash ↔ Bank transfers, Cash Drawer log, and full double-entry **Audit Journal (Dr / Cr)**. *(Credit sales are Revenue + Customer Dues, NOT a loss!)*
+6. **Reports**: Use the **Reports** menu to generate printable PDFs with date ranges, yard scope, and related entity filters.
+7. **Evening**: Open **Cash Drawer → Close Day**, review today's totals, count your physical cash, save, and optionally **Print Cash PDF**.
+8. **Tip**: Tables default to **Today** — click **`All`** beside the date filters anytime to view lifetime records and balances.
+
+### ദൈനംദിന യാർഡ് പ്രവർത്തനങ്ങൾ (മലയാളം)
+1. **രാവിലെ**: മുകളിലെ ബാറിലെ **`Cash Drawer`** തുറന്ന് പെട്ടിയിലുള്ള പ്രാരംഭ ക്യാഷ് സ്ഥിരീകരിക്കുക (ഇന്നലത്തെ ക്ലോസിംഗ് ക്യാഷ് ഓട്ടോമാറ്റിക്കായി കാണിക്കും).
+2. **ലോഡ് വരുമ്പോൾ (Purchase Orders)**: സപ്ലയർ, വണ്ടി നമ്പർ, ഡ്രൈവർ വിവരങ്ങൾ എന്നിവ ചേർത്ത് PO സേവ് ചെയ്യുക — യാർഡിലെ സ്റ്റോക്ക് തനിയെ കൂടും.
+3. **ബില്ലിംഗ് (Sales)**: Yard (Head Office ആണെങ്കിൽ), Customer, ഉൽപ്പന്നങ്ങൾ (ബാക്കി സ്റ്റോക്ക് താഴെ കാണാം), ആവശ്യമെങ്കിൽ Transport Vehicle & Cost, ഡിസ്കൗണ്ട്, GST bill വിവര സ്വിച്ച്, **Paid Now / Partial / Full Credit** എന്നിവ തിരഞ്ഞെടുത്ത് സേവ് ചെയ്യുക. ഉടൻ PDF പ്രിന്റ് എടുക്കാം.
+4. **പേയ്‌മെന്റുകൾ**:
+   - **Vendors**: **`Pay`** അമർത്തി സപ്ലയർ പേയ്‌മെന്റും ഇളവുകളും (**Write-off / Discount**) ചേർക്കുക.
+   - **Customers**: കടം തിരിച്ചുകിട്ടുമ്പോൾ **`Settle`** ഉപയോഗിക്കുക.
+   - **Transport Vehicles**: വണ്ടി കൂലി കൊടുക്കാൻ **`Pay`** ഉപയോഗിക്കുക.
+5. **ചെലവുകളും അക്കൗണ്ടിംഗും (Accounting)**: ഭക്ഷണം, ഡീസൽ, കൂലി, സംഭാവന, `Other` ചെലവുകൾ, Cash ↔ Bank മാറ്റങ്ങൾ, ക്യാഷ് ഡ്രോയർ ലോഗ്, കൂടാതെ ഓഡിറ്റിനുള്ള **Audit Journal (Dr / Cr)** എന്നിവയെല്ലാം ഇവിടെ ലഭ്യമാണ്. *(ക്രെഡിറ്റ് സെയിൽ ഒരു നഷ്ടമല്ല — അത് വരുമാനവും Customer Dues-ഉം ആണ്!)*
+6. **റിപ്പോർട്ടുകൾ (Reports)**: തീയതി, യാർഡ്, Vendor/Customer/Product/Vehicle ഫിൽട്ടറുകൾ നൽകി എല്ലാം PDF ആയി പ്രിന്റ് എടുക്കാം.
+7. **വൈകുന്നേരം**: **`Cash Drawer → Close Day`** തുറന്ന് അന്നത്തെ സംഗ്രഹം നോക്കി, എണ്ണിയ യഥാർത്ഥ ക്യാഷ് നൽകി സേവ് ചെയ്യുക. വേണമെങ്കിൽ **Print Cash PDF** എടുക്കാം.
+8. **സൂചന**: ടേബിളുകൾ തുടക്കത്തിൽ **Today** വിവരങ്ങളാണ് കാണിക്കുന്നത് — പഴയ എല്ലാ ബില്ലുകളും ബാക്കിയും കാണാൻ തീയതിക്ക് അടുത്തുള്ള **`All`** ബട്ടൺ അമർത്തുക.

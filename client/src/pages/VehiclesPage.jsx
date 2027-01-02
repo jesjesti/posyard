@@ -181,10 +181,10 @@ export default function VehiclesPage() {
       };
       if (payModal.editingPayment) {
         await api.put(`/vehicles/payments/${payModal.editingPayment.id}`, payload);
-        showSuccess('Freight payout updated.');
+        showSuccess('Transport payout updated.');
       } else {
         await api.post(`/vehicles/${payModal.vehicle.id}/payments`, payload);
-        showSuccess('Freight payout recorded.');
+        showSuccess('Transport payout recorded.');
       }
       const veh = payModal.vehicle;
       setPayModal({ open: false, vehicle: null, editingPayment: null });
@@ -229,7 +229,7 @@ export default function VehiclesPage() {
     setDeletePayConfirm((p) => ({ ...p, loading: true }));
     try {
       await api.delete(`/vehicles/payments/${deletePayConfirm.payment.id}`);
-      showSuccess('Freight payout deleted.');
+      showSuccess('Transport payout deleted.');
       const veh = ledgerModal.data?.vehicle;
       setDeletePayConfirm({ open: false, payment: null, loading: false });
       loadVehicles();
@@ -244,15 +244,7 @@ export default function VehiclesPage() {
 
   return (
     <Box>
-      <PageHeader
-        title="Transport Vehicles"
-        subtitle="Shared fleet of linked drivers and vehicles across all yards. Track trips, freight cost, partial/full payouts, and balances."
-        actionLabel="Add Vehicle"
-        actionIcon={<AddRoundedIcon />}
-        onAction={openAdd}
-      />
-
-      <Grid container spacing={2} sx={{ mb: 2.5 }}>
+      <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid item xs={12} sm={4}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
@@ -264,7 +256,7 @@ export default function VehiclesPage() {
         <Grid item xs={12} sm={4}>
           <Paper variant="outlined" sx={{ p: 2 }}>
             <Typography variant="caption" color="text.secondary" fontWeight={600}>
-              TOTAL FREIGHT DUE {selectedTenantId === 'all' && isSuperAdmin ? '(CONSOLIDATED)' : '(THIS YARD)'}
+              TOTAL TRANSPORT DUE {selectedTenantId === 'all' && isSuperAdmin ? '(CONSOLIDATED)' : '(THIS YARD)'}
             </Typography>
             <Typography variant="h6" color="error.main">
               {formatCurrency(totalDue)}
@@ -294,6 +286,17 @@ export default function VehiclesPage() {
           }}
           onPrint={() => setPrintOpen(true)}
           countLabel={`${vehicles.length} vehicle(s)`}
+          actions={
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<AddRoundedIcon />}
+              onClick={openAdd}
+              sx={{ height: 38, whiteSpace: 'nowrap', borderRadius: '10px' }}
+            >
+              Add Vehicle
+            </Button>
+          }
           filters={
             <DateRangeFields
               from={fromDate}
@@ -313,7 +316,7 @@ export default function VehiclesPage() {
                 <TableCell>Type</TableCell>
                 <TableCell>Driver / Phone</TableCell>
                 <TableCell align="center">Trips</TableCell>
-                <TableCell align="right">Freight Earned</TableCell>
+                <TableCell align="right">Transport Earned</TableCell>
                 <TableCell align="right">Paid So Far</TableCell>
                 <TableCell align="right">Balance Due</TableCell>
                 <TableCell align="right">Actions</TableCell>
@@ -472,7 +475,7 @@ export default function VehiclesPage() {
         </Box>
       </Dialog>
 
-      {/* Record / Edit Freight Payout Popup */}
+      {/* Record / Edit Transport Payout Popup */}
       <Dialog open={payModal.open} onClose={() => setPayModal({ open: false, vehicle: null, editingPayment: null })} maxWidth="xs" fullWidth>
         <Box component="form" onSubmit={handleSavePayment}>
           <DialogTitle sx={{ fontWeight: 700 }}>
@@ -612,7 +615,7 @@ export default function VehiclesPage() {
               <Grid container spacing={2} sx={{ mb: 2 }}>
                 <Grid item xs={6} sm={3}>
                   <Paper variant="outlined" sx={{ p: 1.5, textAlign: 'center' }}>
-                    <Typography variant="caption" color="text.secondary">Total Freight</Typography>
+                    <Typography variant="caption" color="text.secondary">Total Transport</Typography>
                     <Typography variant="subtitle1" fontWeight={700}>
                       {formatCurrency(ledgerModal.data.summary.total_freight)}
                     </Typography>
@@ -707,7 +710,7 @@ export default function VehiclesPage() {
                       <TableCell>Yard</TableCell>
                       <TableCell>Customer</TableCell>
                       <TableCell>Date</TableCell>
-                      <TableCell align="right">Freight Cost</TableCell>
+                      <TableCell align="right">Transport Cost</TableCell>
                       <TableCell align="right">Paid on Trip</TableCell>
                       <TableCell align="center">Status</TableCell>
                     </TableRow>
@@ -789,7 +792,7 @@ export default function VehiclesPage() {
             type: 'select',
             options: [
               { value: '', label: 'All Vehicles' },
-              { value: 'DUE', label: 'Pending Freight Due Only' },
+              { value: 'DUE', label: 'Pending Transport Due Only' },
               { value: 'SETTLED', label: 'Settled Only' },
             ],
           },

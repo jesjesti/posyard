@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Alert,
@@ -22,6 +22,7 @@ import DarkModeRoundedIcon from '@mui/icons-material/DarkModeRounded';
 import LightModeRoundedIcon from '@mui/icons-material/LightModeRounded';
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
 import { useAuth } from '../context/AuthContext';
+import { useAppSettings } from '../context/AppSettingsContext';
 import { useThemeMode } from '../context/ThemeModeContext';
 import { getErrorMessage } from '../api/client';
 
@@ -32,8 +33,13 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const { login } = useAuth();
+  const { businessName } = useAppSettings();
   const { isDark, toggleMode } = useThemeMode();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    document.title = `Sign In — ${businessName || 'PosYard'}`;
+  }, [businessName]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -127,12 +133,12 @@ export default function LoginPage() {
             >
               <FoundationRoundedIcon sx={{ fontSize: 28 }} />
             </Box>
-            <Box>
-              <Typography variant="h5" sx={{ lineHeight: 1.1, letterSpacing: '-0.025em' }}>
-                PosYard
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="h5" sx={{ lineHeight: 1.1, letterSpacing: '-0.025em' }} noWrap>
+                {businessName || 'Default'}
               </Typography>
               <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ letterSpacing: '0.02em' }}>
-                Building Materials Management
+                PosYard • Building Materials Management
               </Typography>
             </Box>
           </Stack>
@@ -217,7 +223,7 @@ export default function LoginPage() {
       </Paper>
 
       <Typography variant="caption" color="text.secondary" sx={{ mt: 3, opacity: 0.8 }}>
-        PosYard • Secure Yard Access
+        {businessName || 'Default'} • Secure Yard Access
       </Typography>
     </Box>
   );

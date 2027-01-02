@@ -14,6 +14,7 @@ const {
   round3,
 } = require('../utils/validators');
 const { streamSaleInvoicePdf } = require('../utils/pdfInvoice');
+const { getGlobalBusinessName } = require('../utils/appSettings');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -119,11 +120,14 @@ router.get(
 
     const [items] = await pool.query(`SELECT * FROM sale_items WHERE sale_id = ? ORDER BY id ASC`, [saleId]);
     const sale = sales[0];
+    const globalBusinessName = await getGlobalBusinessName(pool);
 
     streamSaleInvoicePdf(res, {
       sale,
       items,
       business: {
+        global_business_name: globalBusinessName,
+        tenant_name: sale.business_name,
         business_name: sale.business_name,
         phone: sale.biz_phone,
         address: sale.biz_address,
@@ -151,6 +155,7 @@ router.post(
     const rawMode = String(req.body.payment_mode || 'CASH').toUpperCase();
     const paymentMode = salePaymentType === 'CREDIT' ? 'CREDIT' : PAYMENT_MODES.includes(rawMode) ? rawMode : 'CASH';
     const comments = optionalText(req.body.comments, 1000);
+    const showNotesOnInvoice = Boolean(req.body.show_notes_on_invoice);
 
     const created = await withTransaction(async (conn) => {
       const effectiveTenantId = await resolveYardTenantId(conn, req);
@@ -303,8 +308,8 @@ router.post(
           vehicle_number, transport_vehicle_id, sale_date, subtotal, discount_type, discount_value, discount_amount,
           is_gst_applied, gst_rate, gst_amount, final_amount, paid_amount, balance_amount,
           transport_cost, transport_payment_status, transport_paid_amount,
-          payment_mode, payment_status, status, comments, created_by, is_deleted)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, 'COMPLETED', ?, ?, 0)`,
+          payment_mode, payment_status, status, comments, show_notes_on_invoice, created_by, is_deleted)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, 'COMPLETED', ?, ?, ?, 0)`,
         [
           effectiveTenantId,
           invoiceNumber,
@@ -329,6 +334,7 @@ router.post(
           paymentMode,
           paymentStatus,
           comments,
+          showNotesOnInvoice ? 1 : 0,
           req.user.id,
         ]
       );
@@ -362,7 +368,13 @@ router.post(
         );
       }
 
-      const [rows] = await conn.query(`SELECT * FROM sales WHERE id = ?`, [saleId]);
+      const [rows] = await conn.query(
+        `SELECT s.*, tv.driver_name AS transport_driver_name, tv.vehicle_number AS linked_vehicle_number
+         FROM sales s
+         LEFT JOIN transport_vehicles tv ON tv.id = s.transport_vehicle_id
+         WHERE s.id = ?`,
+        [saleId]
+      );
       return { ...rows[0], items: resolvedItems };
     });
 
