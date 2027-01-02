@@ -29,7 +29,7 @@ function buildDefaultPrintConfig(userRow = {}) {
     show_notes: true,
     copies_count: 2,
     copy_1_label: 'OPERATOR COPY (LOADING)',
-    copy_2_label: 'DRIVER COPY (REFERENCE)',
+    copy_2_label: 'CUSTOMER COPY (REFERENCE)',
     footer_line_1: 'Kindly present this pass at the delivery point',
     footer_line_2: 'Thank you for your business!',
     feed_lines: 4,

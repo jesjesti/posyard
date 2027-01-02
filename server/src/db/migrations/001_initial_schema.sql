@@ -2,7 +2,8 @@
 -- PosYard Consolidated Initial Schema (Fresh Database Setup)
 -- Includes all modules: Users/Tenants, Vendors, Products & Per-Yard Stock, Customers,
 -- Transport Vehicles, Purchase Orders, Sales (with Cost/Margin Snapshot), Accounting Vouchers,
--- Opening Balances, Daily Cash Drawer Opening & Closing Checks, and Staff Attendance & Payroll.
+-- Opening Balances, Daily Cash Drawer Opening & Closing Checks, Staff Attendance & Payroll,
+-- Per-Yard Thermal Printer Settings, and Global Application Settings.
 
 -- changeset posyard:001-create-users
 -- comment: Create users table where regular users represent yards/tenants and super admins represent Head Office
@@ -510,3 +511,35 @@ CREATE TABLE IF NOT EXISTS staff_payments (
   CONSTRAINT fk_sp_staff FOREIGN KEY (staff_id) REFERENCES staff (id),
   CONSTRAINT fk_sp_tenant FOREIGN KEY (tenant_id) REFERENCES users (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- changeset posyard:012-create-printer-settings
+-- comment: Per-yard local print agent configuration and customizable thermal gate pass template
+CREATE TABLE IF NOT EXISTS printer_settings (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  tenant_id BIGINT UNSIGNED NOT NULL,
+  agent_host VARCHAR(120) NOT NULL DEFAULT 'localhost',
+  agent_port INT UNSIGNED NOT NULL DEFAULT 8000,
+  printer_name VARCHAR(255) NULL,
+  paper_width VARCHAR(10) NOT NULL DEFAULT '58mm',
+  auto_print_on_sale TINYINT(1) NOT NULL DEFAULT 1,
+  require_agent_for_sales TINYINT(1) NOT NULL DEFAULT 1,
+  print_config_json TEXT NULL,
+  updated_by BIGINT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_printer_settings_tenant (tenant_id),
+  CONSTRAINT fk_printer_settings_tenant FOREIGN KEY (tenant_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- changeset posyard:013-create-app-settings
+-- comment: Global application settings shared across all tenants and logins (default business_name = Default)
+CREATE TABLE IF NOT EXISTS app_settings (
+  id INT UNSIGNED NOT NULL PRIMARY KEY,
+  business_name VARCHAR(150) NOT NULL DEFAULT 'Default',
+  updated_by BIGINT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO app_settings (id, business_name) VALUES (1, 'Default');

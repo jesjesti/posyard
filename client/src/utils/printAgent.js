@@ -15,7 +15,7 @@ export const DEFAULT_PRINT_CONFIG = {
   show_notes: true,
   copies_count: 2,
   copy_1_label: 'OPERATOR COPY (LOADING)',
-  copy_2_label: 'DRIVER COPY (REFERENCE)',
+  copy_2_label: 'CUSTOMER COPY (REFERENCE)',
   footer_line_1: 'Kindly present this pass at the delivery point',
   footer_line_2: 'Thank you for your business!',
   feed_lines: 4,
@@ -265,7 +265,7 @@ export function buildGatePassPreview(settings, copyIndex = 0) {
 
   const label =
     copyIndex === 1 && cfg.copies_count >= 2
-      ? cfg.copy_2_label || 'DRIVER COPY (REFERENCE)'
+      ? cfg.copy_2_label || 'CUSTOMER COPY (REFERENCE)'
       : cfg.copy_1_label || 'OPERATOR COPY (LOADING)';
   if (label) {
     lines.push({ align: 'center', text: ` ${label} `, badge: true, bold: true });

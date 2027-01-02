@@ -1193,7 +1193,7 @@ export default function SalesPage() {
                               <Typography variant="caption" color="text.secondary">
                                 {printOnSave
                                   ? copiesCount === 2
-                                    ? 'Prints Operator Copy + Driver Reference Copy'
+                                    ? 'Prints Operator Copy + Customer Copy'
                                     : 'Prints 1 gate pass copy'
                                   : 'Skipped (e.g., previous-day or office-only entry)'}
                               </Typography>
@@ -1395,11 +1395,11 @@ export default function SalesPage() {
                   disabled={reprintingId === viewModal.data.id}
                   onClick={() =>
                     handlePrintSaleGatePass(viewModal.data, {
-                      copyLabel: printerSettings?.print_config?.copy_2_label || 'DRIVER COPY (REFERENCE)',
+                      copyLabel: printerSettings?.print_config?.copy_2_label || 'CUSTOMER COPY (REFERENCE)',
                     })
                   }
                 >
-                  Driver Copy Only
+                  Customer Copy Only
                 </Button>
               </Stack>
             )}

@@ -6,7 +6,7 @@ This lightweight Python service runs on the yard PC connected to your thermal re
 - **Windows** (`win32print` raw ESC/POS printing)
 - **macOS & Linux** (CUPS `lpstat` / `lp -o raw`)
 - **58mm (32 chars)** and **80mm (48 chars)** thermal printers
-- **2-Copy Gate Passes** (`OPERATOR COPY (LOADING)` + `DRIVER COPY (REFERENCE)`)
+- **2-Copy Gate Passes** (`OPERATOR COPY (LOADING)` + `CUSTOMER COPY (REFERENCE)`)
 - **Customizable receipt content** controlled directly from PosYard **Settings → Thermal Printer**
 - **LAN access** (another PC or tablet on the same Wi-Fi can print through the host PC's IP)
 - **Chrome Private Network Access** header support

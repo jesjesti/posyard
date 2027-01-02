@@ -11,6 +11,7 @@ import {
   DialogTitle,
   Divider,
   Grid,
+  MenuItem,
   Paper,
   Stack,
   Tab,
@@ -86,24 +87,34 @@ function StepItem({ number, title, children }) {
 export default function PrintAgentGuideDialog({ open, onClose }) {
   const navigate = useNavigate();
   const { showSuccess, showError } = useToast();
-  const { settings, agentStatus, agentInfo, agentError, checkHealth, saveSettings } = usePrinter();
+  const { settings, agentStatus, agentInfo, agentError, checkHealth, listPrinters, sendTestPrint, saveSettings } = usePrinter();
   const [tab, setTab] = useState(0); // 0 = Windows, 1 = macOS / Linux
   const [downloading, setDownloading] = useState(false);
   const [draftHost, setDraftHost] = useState(settings?.agent_host || 'localhost');
   const [draftPort, setDraftPort] = useState(settings?.agent_port || 8000);
+  const [draftPrinter, setDraftPrinter] = useState(settings?.printer_name || '');
+  const [availablePrinters, setAvailablePrinters] = useState([]);
+  const [testingPrint, setTestingPrint] = useState(false);
   const [savingAddress, setSavingAddress] = useState(false);
 
   useEffect(() => {
     if (open) {
       setDraftHost(settings?.agent_host || 'localhost');
       setDraftPort(settings?.agent_port || 8000);
+      setDraftPrinter(settings?.printer_name || '');
     }
-  }, [open, settings?.agent_host, settings?.agent_port]);
+  }, [open, settings?.agent_host, settings?.agent_port, settings?.printer_name]);
 
   const draftBaseUrl = buildAgentBaseUrl(draftHost, draftPort);
   const isAddressDirty =
     normalizeAgentHost(draftHost) !== normalizeAgentHost(settings?.agent_host || 'localhost') ||
-    Number(draftPort || 8000) !== Number(settings?.agent_port || 8000);
+    Number(draftPort || 8000) !== Number(settings?.agent_port || 8000) ||
+    draftPrinter !== (settings?.printer_name || '');
+
+  const printerOptions = [...availablePrinters];
+  if (draftPrinter && !printerOptions.includes(draftPrinter)) {
+    printerOptions.unshift(draftPrinter);
+  }
 
   const handleDownload = async () => {
     setDownloading(true);
@@ -126,12 +137,49 @@ export default function PrintAgentGuideDialog({ open, onClose }) {
     }
   };
 
+  const loadPrintersFromDraft = async (host, port) => {
+    try {
+      const pRes = await listPrinters(host, port);
+      const list = pRes.printers || [];
+      setAvailablePrinters(list);
+      if (list.length > 0 && !draftPrinter) {
+        setDraftPrinter(list[0]);
+      }
+      return list;
+    } catch {
+      return [];
+    }
+  };
+
   const handleCheck = async () => {
     const result = await checkHealth(draftHost, draftPort);
     if (result.ok) {
-      showSuccess(`Print Agent is running at ${result.info.base_url}!`);
+      const list = await loadPrintersFromDraft(draftHost, draftPort);
+      showSuccess(`Print Agent connected at ${result.info.base_url} (${list.length} printer(s) found)!`);
     } else {
+      setAvailablePrinters([]);
       showError(result.error || `Agent is not reachable at ${draftBaseUrl}.`);
+    }
+  };
+
+  const handleTestPrint = async () => {
+    if (!draftPrinter) {
+      showError('Please click "Test" to load printers and select one first.');
+      return;
+    }
+    setTestingPrint(true);
+    try {
+      await sendTestPrint({
+        ...settings,
+        agent_host: normalizeAgentHost(draftHost),
+        agent_port: Number(draftPort || 8000),
+        printer_name: draftPrinter,
+      });
+      showSuccess(`Test print sent to "${draftPrinter}"!`);
+    } catch (err) {
+      showError(err.message || 'Test print failed.');
+    } finally {
+      setTestingPrint(false);
     }
   };
 
@@ -148,12 +196,14 @@ export default function PrintAgentGuideDialog({ open, onClose }) {
         ...settings,
         agent_host: cleanHost,
         agent_port: cleanPort,
+        printer_name: draftPrinter,
       });
       setDraftHost(cleanHost);
       setDraftPort(cleanPort);
       const checkRes = await checkHealth(cleanHost, cleanPort);
       if (checkRes.ok) {
-        showSuccess(`Agent IP saved & connected at ${checkRes.info.base_url}!`);
+        await loadPrintersFromDraft(cleanHost, cleanPort);
+        showSuccess(`Printer settings saved & connected at ${checkRes.info.base_url}!`);
       } else {
         showSuccess(`Agent address saved (${buildAgentBaseUrl(cleanHost, cleanPort)}). Start the agent to connect.`);
       }
@@ -345,9 +395,54 @@ export default function PrintAgentGuideDialog({ open, onClose }) {
                     disabled={savingAddress || !isAddressDirty}
                     sx={{ height: 42, whiteSpace: 'nowrap' }}
                   >
-                    {savingAddress ? 'Saving...' : 'Save IP'}
+                    {savingAddress ? 'Saving...' : 'Save'}
                   </Button>
                 </Stack>
+              </Grid>
+
+              <Grid item xs={12} sm={8}>
+                {printerOptions.length > 0 ? (
+                  <TextField
+                    select
+                    label="Thermal Printer"
+                    value={draftPrinter}
+                    onChange={(e) => setDraftPrinter(e.target.value)}
+                    helperText={
+                      availablePrinters.length > 0
+                        ? `${availablePrinters.length} printer(s) detected on agent.`
+                        : 'Saved printer (click Test to refresh live printer list).'
+                    }
+                    sx={{ bgcolor: 'background.paper' }}
+                  >
+                    <MenuItem value="">— Select Printer —</MenuItem>
+                    {printerOptions.map((name) => (
+                      <MenuItem key={name} value={name}>
+                        {name}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                ) : (
+                  <TextField
+                    label="Thermal Printer Name"
+                    placeholder="Click Test to load printers automatically"
+                    value={draftPrinter}
+                    onChange={(e) => setDraftPrinter(e.target.value)}
+                    sx={{ bgcolor: 'background.paper' }}
+                  />
+                )}
+              </Grid>
+              <Grid item xs={12} sm={4}>
+                <Button
+                  fullWidth
+                  variant="outlined"
+                  color="secondary"
+                  startIcon={<PrintRoundedIcon />}
+                  onClick={handleTestPrint}
+                  disabled={testingPrint || !draftPrinter}
+                  sx={{ height: 42, whiteSpace: 'nowrap' }}
+                >
+                  {testingPrint ? 'Printing...' : 'Test Print'}
+                </Button>
               </Grid>
             </Grid>
 

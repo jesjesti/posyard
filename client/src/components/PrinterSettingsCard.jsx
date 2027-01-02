@@ -6,9 +6,11 @@ import {
   Card,
   CardContent,
   Chip,
+  Collapse,
   Divider,
   FormControlLabel,
   Grid,
+  IconButton,
   MenuItem,
   Paper,
   Stack,
@@ -18,6 +20,7 @@ import {
   TextField,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import PrintRoundedIcon from '@mui/icons-material/PrintRounded';
@@ -27,6 +30,8 @@ import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded';
 import ReceiptLongRoundedIcon from '@mui/icons-material/ReceiptLongRounded';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
+import { useAuth } from '../context/AuthContext';
 import { usePrinter } from '../context/PrinterContext';
 import { useToast } from '../context/ToastContext';
 import { getErrorMessage } from '../api/client';
@@ -37,6 +42,7 @@ import {
 } from '../utils/printAgent';
 
 export default function PrinterSettingsCard() {
+  const { isSuperAdmin } = useAuth();
   const {
     settings,
     settingsLoaded,
@@ -51,6 +57,7 @@ export default function PrinterSettingsCard() {
   } = usePrinter();
   const { showSuccess, showError } = useToast();
 
+  const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState(settings);
   const [printers, setPrinters] = useState([]);
   const [printersError, setPrintersError] = useState('');
@@ -147,19 +154,20 @@ export default function PrinterSettingsCard() {
 
   return (
     <Card>
-      <CardContent sx={{ p: 3 }}>
-        {/* Header */}
+      <CardContent sx={{ p: 3, '&:last-child': { pb: expanded ? 3 : 2.5 } }}>
+        {/* Collapsible Header */}
         <Stack
           direction={{ xs: 'column', sm: 'row' }}
           justifyContent="space-between"
           alignItems={{ xs: 'flex-start', sm: 'center' }}
           spacing={1.5}
-          sx={{ mb: 2 }}
+          sx={{ cursor: 'pointer', userSelect: 'none' }}
+          onClick={() => setExpanded((v) => !v)}
         >
-          <Stack direction="row" spacing={1.25} alignItems="center" flexWrap="wrap">
+          <Stack direction="row" spacing={1.25} alignItems="center" flexWrap="wrap" sx={{ minWidth: 0, flexGrow: 1 }}>
             <PrintRoundedIcon color="primary" />
-            <Box>
-              <Stack direction="row" spacing={1} alignItems="center">
+            <Box sx={{ minWidth: 0 }}>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
                 <Typography variant="h6">Thermal Printer & Gate Pass</Typography>
                 <Chip
                   size="small"
@@ -181,35 +189,78 @@ export default function PrinterSettingsCard() {
                       : 'Not Checked'
                   }
                 />
+                {draft.printer_name && (
+                  <Chip size="small" variant="outlined" label={draft.printer_name} />
+                )}
               </Stack>
               <Typography variant="caption" color="text.secondary">
-                Configured for <strong>{draft.tenant_name || 'this yard'}</strong> — prints 2-copy gate passes on Sales submission.
+                Yard-specific settings for <strong>{draft.tenant_name || 'this yard'}</strong>
+                {isSuperAdmin ? ' (switch Viewing Yard at top right to configure another yard)' : ''}
+                {' '}— {liveAgentUrl}
               </Typography>
             </Box>
           </Stack>
 
-          <Stack direction="row" spacing={1} flexWrap="wrap">
+          <Stack
+            direction="row"
+            spacing={1}
+            alignItems="center"
+            flexWrap="wrap"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Tooltip title={draft.printer_name ? `Send test print to ${draft.printer_name}` : 'Select a printer first'}>
+              <span>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  startIcon={<PrintRoundedIcon />}
+                  onClick={handleTestPrint}
+                  disabled={testing || !draft.printer_name}
+                  sx={{ whiteSpace: 'nowrap' }}
+                >
+                  {testing ? 'Printing...' : 'Test Print'}
+                </Button>
+              </span>
+            </Tooltip>
             <Button
               variant="outlined"
               size="small"
               startIcon={<DownloadRoundedIcon />}
               onClick={openAgentGuide}
+              sx={{ whiteSpace: 'nowrap' }}
             >
-              Download Agent / Setup Guide
+              Setup Guide
             </Button>
-            <Button
-              variant="contained"
+            {expanded && (
+              <Button
+                variant="contained"
+                size="small"
+                startIcon={<SaveRoundedIcon />}
+                onClick={handleSave}
+                disabled={saving || !settingsLoaded}
+                sx={{ whiteSpace: 'nowrap' }}
+              >
+                {saving ? 'Saving...' : 'Save Settings'}
+              </Button>
+            )}
+            <IconButton
               size="small"
-              startIcon={<SaveRoundedIcon />}
-              onClick={handleSave}
-              disabled={saving || !settingsLoaded}
+              onClick={() => setExpanded((v) => !v)}
+              aria-label={expanded ? 'Collapse printer settings' : 'Expand printer settings'}
+              sx={{
+                border: 1,
+                borderColor: 'divider',
+                transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)',
+                transition: 'transform 0.2s ease',
+              }}
             >
-              {saving ? 'Saving...' : 'Save Settings'}
-            </Button>
+              <ExpandMoreRoundedIcon fontSize="small" />
+            </IconButton>
           </Stack>
         </Stack>
 
-        <Divider sx={{ mb: 2.5 }} />
+        <Collapse in={expanded} unmountOnExit={false}>
+        <Divider sx={{ my: 2.5 }} />
 
         <Grid container spacing={3}>
           {/* Left Column: Connection + Printer + Gate Pass Options */}
@@ -376,7 +427,7 @@ export default function PrinterSettingsCard() {
                         if (val) updateConfig({ copies_count: val });
                       }}
                     >
-                      <ToggleButton value={2}>2 Copies (Operator + Driver)</ToggleButton>
+                      <ToggleButton value={2}>2 Copies (Operator + Customer)</ToggleButton>
                       <ToggleButton value={1}>1 Copy</ToggleButton>
                     </ToggleButtonGroup>
                   </Grid>
@@ -476,7 +527,7 @@ export default function PrinterSettingsCard() {
                   {pc.copies_count >= 2 && (
                     <Grid item xs={12} sm={6}>
                       <TextField
-                        label="Copy 2 Label (Driver Reference)"
+                        label="Copy 2 Label (Customer Copy)"
                         value={pc.copy_2_label}
                         onChange={(e) => updateConfig({ copy_2_label: e.target.value })}
                       />
@@ -580,7 +631,7 @@ export default function PrinterSettingsCard() {
                   sx={{ mb: 1.5, minHeight: 36, '& .MuiTab-root': { minHeight: 36, py: 0.5, fontSize: '0.78rem' } }}
                 >
                   <Tab label="Copy 1: Operator" />
-                  <Tab label="Copy 2: Driver" />
+                  <Tab label="Copy 2: Customer" />
                 </Tabs>
               )}
 
@@ -679,6 +730,7 @@ export default function PrinterSettingsCard() {
             {saving ? 'Saving...' : 'Save Printer Settings'}
           </Button>
         </Stack>
+        </Collapse>
       </CardContent>
     </Card>
   );

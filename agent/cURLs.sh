@@ -16,7 +16,7 @@ curl --location 'http://localhost:8000/agent/printer/test' \
     }
 }'
 
-# Print 2-copy gate pass (Operator Loading Copy + Driver Reference Copy)
+# Print 2-copy gate pass (Operator Loading Copy + Customer Reference Copy)
 curl --location 'http://localhost:8000/agent/print' \
 --header 'Content-Type: application/json' \
 --data '{
@@ -38,7 +38,7 @@ curl --location 'http://localhost:8000/agent/print' \
         "paper_width": "58mm",
         "copies_count": 2,
         "copy_1_label": "OPERATOR COPY (LOADING)",
-        "copy_2_label": "DRIVER COPY (REFERENCE)"
+        "copy_2_label": "CUSTOMER COPY (REFERENCE)"
     }
 }'
 
